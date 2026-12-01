@@ -1,8 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePublicClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
+import {
+  formatEthCompact,
+  readCurveStats,
+  type CurveStats,
+} from "@/lib/ammora/curve";
 import {
   fetchLaunches,
   peekLaunchCache,
@@ -10,9 +16,30 @@ import {
 } from "@/lib/ammora/launches";
 import { explorerAddress, shortAddress } from "@/lib/format";
 
+type Row = LaunchItem & { stats?: CurveStats | null; statsError?: boolean };
+
+async function mapPool<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  async function worker() {
+    while (i < items.length) {
+      const idx = i++;
+      out[idx] = await fn(items[idx]);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
+  );
+  return out;
+}
+
 export function MarketsList() {
   const publicClient = usePublicClient();
-  const [items, setItems] = useState<LaunchItem[]>(() => peekLaunchCache());
+  const [rows, setRows] = useState<Row[]>(() => peekLaunchCache());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -25,7 +52,32 @@ export function MarketsList() {
       try {
         const result = await fetchLaunches({ client: publicClient });
         if (cancelled) return;
-        setItems(result.items);
+        setRows(result.items);
+
+        const enriched = await mapPool(result.items, 3, async (item) => {
+          try {
+            const { erc20Abi } = await import("viem");
+            const decimals = Number(
+              await publicClient
+                .readContract({
+                  abi: erc20Abi,
+                  address: item.address,
+                  functionName: "decimals",
+                })
+                .catch(() => 18),
+            );
+            const stats = await readCurveStats({
+              client: publicClient,
+              curve: item.curveAddress,
+              token: item.address,
+              decimals,
+            });
+            return { ...item, stats } satisfies Row;
+          } catch {
+            return { ...item, stats: null, statsError: true } satisfies Row;
+          }
+        });
+        if (!cancelled) setRows(enriched);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Failed to load markets");
@@ -41,65 +93,95 @@ export function MarketsList() {
 
   return (
     <div className="stack">
-      <GlassPanel className="p-6">
-        <PageHeader
-          title="Markets"
-          subtitle="Every recent token launch on Ammora’s GIWA factory — yours and everyone else’s. Open one in Swap to trade it."
-        />
-        {loading && items.length === 0 && (
-          <p className="status">Loading launches…</p>
-        )}
-        {error && <p className="status error">{error}</p>}
-        {!loading && !error && items.length === 0 && (
+      <PageHeader
+        title="Markets"
+        subtitle="Live Ammora launches on GIWA Sepolia. Progress is graduation fill; MC is an ETH estimate from a small curve quote."
+      />
+
+      {loading && rows.length === 0 && (
+        <GlassPanel className="p-6">
+          <p className="status">Loading markets…</p>
+        </GlassPanel>
+      )}
+      {error && (
+        <GlassPanel className="p-6">
+          <p className="status error">{error}</p>
+        </GlassPanel>
+      )}
+      {!loading && !error && rows.length === 0 && (
+        <GlassPanel className="p-6">
           <p className="status">No recent launches on-chain yet.</p>
-        )}
-        {items.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Symbol</th>
-                  <th>Token</th>
-                  <th>Curve</th>
-                  <th>Config</th>
-                  <th>Creator</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.name}</td>
-                    <td>
-                      <span className="pill">{item.symbol}</span>
-                    </td>
-                    <td>
-                      <a
-                        href={explorerAddress(item.address)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {shortAddress(item.address)}
-                      </a>
-                    </td>
-                    <td>
-                      <a
-                        href={explorerAddress(item.curveAddress)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {shortAddress(item.curveAddress)}
-                      </a>
-                    </td>
-                    <td>#{item.configId}</td>
-                    <td>{shortAddress(item.creatorAddress)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </GlassPanel>
+        </GlassPanel>
+      )}
+
+      <div className="market-grid">
+        {rows.map((item) => {
+          const pct = item.stats?.progressPct ?? 0;
+          return (
+            <article key={item.id} className="glass market-card">
+              <div className="market-card-top">
+                <div>
+                  <h2 className="market-title">{item.name}</h2>
+                  <p className="market-symbol">{item.symbol}</p>
+                </div>
+                <span className="pill">
+                  {item.stats?.statusLabel ?? item.status}
+                </span>
+              </div>
+
+              <div className="market-stats">
+                <div>
+                  <span className="eyebrow">MC (est.)</span>
+                  <strong>{formatEthCompact(item.stats?.marketCapEth ?? null)}</strong>
+                </div>
+                <div>
+                  <span className="eyebrow">Price</span>
+                  <strong>{formatEthCompact(item.stats?.priceEth ?? null)}</strong>
+                </div>
+                <div>
+                  <span className="eyebrow">Raised</span>
+                  <strong>
+                    {item.stats
+                      ? `${Number(item.stats.quoteReserveEth).toLocaleString(undefined, { maximumFractionDigits: 4 })} / ${Number(item.stats.targetEth).toLocaleString(undefined, { maximumFractionDigits: 2 })} ETH`
+                      : "—"}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="market-progress">
+                <div className="market-progress-head">
+                  <span>Graduation</span>
+                  <strong>{pct.toFixed(1)}%</strong>
+                </div>
+                <div className="market-progress-track">
+                  <div
+                    className="market-progress-fill"
+                    style={{ width: `${Math.min(100, pct)}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="market-card-foot">
+                <a
+                  href={explorerAddress(item.address)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="quiet-link"
+                >
+                  {shortAddress(item.address)}
+                </a>
+                <Link
+                  href={`/swap`}
+                  className="btn btn-primary"
+                  style={{ padding: "10px 14px" }}
+                >
+                  Trade
+                </Link>
+              </div>
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 }

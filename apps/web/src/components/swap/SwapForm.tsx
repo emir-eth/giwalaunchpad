@@ -2,8 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Address } from "viem";
-import { erc20Abi, parseUnits } from "viem";
-import { useAccount, usePublicClient, useWalletClient } from "wagmi";
+import { erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
+import {
+  useAccount,
+  useBalance,
+  usePublicClient,
+  useWalletClient,
+} from "wagmi";
 import type { AmmoraSwapModel } from "@ammora-protocol/sdk";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
 import { WETH_ADDRESS } from "@/lib/ammora/fees";
@@ -34,7 +39,8 @@ export function SwapForm() {
   const [side, setSide] = useState<Side>("buy");
   const [amount, setAmount] = useState("0.01");
   const [tokenDecimals, setTokenDecimals] = useState(18);
-  const [quoteOut, setQuoteOut] = useState<string | null>(null);
+  const [quoteOut, setQuoteOut] = useState<string>("");
+  const [quoting, setQuoting] = useState(false);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +57,16 @@ export function SwapForm() {
     () => visibleLaunches.find((item) => item.id === selectedId) ?? null,
     [visibleLaunches, selectedId],
   );
+
+  const { data: ethBalance } = useBalance({
+    address,
+    query: { enabled: !!address },
+  });
+  const { data: tokenBalance } = useBalance({
+    address,
+    token: selected?.address,
+    query: { enabled: !!address && !!selected },
+  });
 
   useEffect(() => {
     if (!publicClient) return;
@@ -114,13 +130,85 @@ export function SwapForm() {
     };
   }, [publicClient, selected]);
 
+  // Live quote while typing
+  useEffect(() => {
+    if (!publicClient || !address || !selected || !amount) {
+      setQuoteOut("");
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setQuoting(true);
+      setError(null);
+      try {
+        const swaps = await createSwapClient(publicClient);
+        const buying = side === "buy";
+        const tokenIn = (buying ? WETH_ADDRESS : selected.address) as Address;
+        const decimals = buying ? 18 : tokenDecimals;
+        const amountIn = parseUnits(amount || "0", decimals);
+        if (amountIn <= 0n) {
+          if (!cancelled) setQuoteOut("");
+          return;
+        }
+        const prepared = await swaps.prepareExactIn({
+          model: swapModelFor(selected),
+          pool: selected.curveAddress,
+          tokenIn,
+          inputAsset: buying ? "native" : "erc20",
+          outputAsset: buying ? "erc20" : "native",
+          amountIn,
+          payer: address,
+          recipient: address,
+          slippageBps: 100,
+          executionMode: "direct-wallet",
+        });
+        const outDecimals = buying ? tokenDecimals : 18;
+        if (!cancelled) {
+          setQuoteOut(
+            formatToken(prepared.quote.expectedAmountOut, outDecimals, 6),
+          );
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setQuoteOut("");
+          setError(e instanceof Error ? e.message : "Quote failed");
+        }
+      } finally {
+        if (!cancelled) setQuoting(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [publicClient, address, selected, amount, side, tokenDecimals]);
+
+  function flipSide() {
+    setSide((s) => (s === "buy" ? "sell" : "buy"));
+    setAmount("");
+    setQuoteOut("");
+    setError(null);
+  }
+
+  function setMax() {
+    if (side === "buy") {
+      if (!ethBalance) return;
+      // leave a little for gas
+      const wei = ethBalance.value > parseUnits("0.002", 18)
+        ? ethBalance.value - parseUnits("0.002", 18)
+        : 0n;
+      setAmount(formatEther(wei));
+    } else if (tokenBalance) {
+      setAmount(formatUnits(tokenBalance.value, tokenBalance.decimals));
+    }
+  }
+
   async function runSwap() {
     if (!publicClient || !walletClient || !address || !selected) return;
     setBusy(true);
     setError(null);
-    setQuoteOut(null);
     setTxHash(null);
-    setStatus("Getting quote…");
+    setStatus("Confirm in MetaMask…");
     try {
       const swaps = await createSwapClient(publicClient);
       const buying = side === "buy";
@@ -129,7 +217,6 @@ export function SwapForm() {
       const amountIn = parseUnits(amount || "0", decimals);
       if (amountIn <= 0n) throw new Error("Enter an amount greater than 0");
 
-      // Curve still prices vs WETH; native router wraps/unwraps ETH for you.
       const prepared = await swaps.prepareExactIn({
         model: swapModelFor(selected),
         pool: selected.curveAddress,
@@ -143,19 +230,11 @@ export function SwapForm() {
         executionMode: "direct-wallet",
       });
 
-      const outDecimals = buying ? tokenDecimals : 18;
-      setQuoteOut(
-        buying
-          ? `~${formatToken(prepared.quote.expectedAmountOut, outDecimals)} token`
-          : `~${formatToken(prepared.quote.expectedAmountOut, outDecimals)} ETH`,
-      );
-      setStatus("Confirm in MetaMask…");
-
       const result = await prepared.execute(walletClient, {
         onStatus: (s) => setStatus(s.type),
       });
       setTxHash(result.hash);
-      setStatus("Done");
+      setStatus("Swap confirmed");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Swap failed");
       setStatus(null);
@@ -167,43 +246,34 @@ export function SwapForm() {
   const ready =
     isConnected && chainId === GIWA_CHAIN_ID && !!walletClient && !!publicClient;
 
-  const tokenLabel = selected ? shortAddress(selected.address) : "token";
+  const paySymbol = side === "buy" ? "ETH" : selected?.symbol || "TOKEN";
+  const receiveSymbol = side === "buy" ? selected?.symbol || "TOKEN" : "ETH";
+  const payBalance =
+    side === "buy"
+      ? ethBalance
+        ? formatEther(ethBalance.value)
+        : "—"
+      : tokenBalance
+        ? formatUnits(tokenBalance.value, tokenBalance.decimals)
+        : "—";
 
   return (
     <div className="stack">
-      <GlassPanel className="p-6">
-        <PageHeader
-          title="Swap"
-          subtitle="Buy or sell a launched token with ETH on its Ammora curve."
-        />
+      <PageHeader
+        title="Swap"
+        subtitle="Uniswap-style exact-in trade on Ammora bonding curves. ETH in, token out — or the reverse."
+      />
 
-        <div className="swap-explain">
-          <p>
-            <strong>Buy</strong> = spend ETH, get the token.
-          </p>
-          <p>
-            <strong>Sell</strong> = give the token back, get ETH.
-          </p>
-          <p className="muted text-sm mb-0">
-            Behind the scenes Ammora uses WETH; the router wraps/unwraps so you
-            only deal with ETH.
-          </p>
-        </div>
-
-        <div className="stack" style={{ maxWidth: 520 }}>
-          <div className="field">
-            <label htmlFor="launch">Which token?</label>
-            <p className="field-hint">
-              List is every recent launch on the Ammora factory (not only yours).
-              Use “Mine only” to filter.
-            </p>
-            <div className="side-toggle" style={{ marginBottom: 10 }}>
+      <div className="swap-shell">
+        <GlassPanel className="swap-card">
+          <div className="swap-card-top">
+            <div className="side-toggle swap-filter">
               <button
                 type="button"
                 className={`side-btn ${!mineOnly ? "active" : ""}`}
                 onClick={() => setMineOnly(false)}
               >
-                All launches
+                All
               </button>
               <button
                 type="button"
@@ -211,82 +281,99 @@ export function SwapForm() {
                 onClick={() => setMineOnly(true)}
                 disabled={!address}
               >
-                Mine only
+                Mine
               </button>
             </div>
             <select
-              id="launch"
+              className="swap-token-select"
               value={selectedId}
               disabled={loadingMarkets || visibleLaunches.length === 0}
               onChange={(e) => {
                 setSelectedId(e.target.value);
-                setQuoteOut(null);
+                setQuoteOut("");
                 setTxHash(null);
                 setError(null);
               }}
             >
-              {loadingMarkets && <option value="">Loading…</option>}
+              {loadingMarkets && <option value="">Loading markets…</option>}
               {!loadingMarkets && visibleLaunches.length === 0 && (
-                <option value="">
-                  {mineOnly
-                    ? "No launches from this wallet yet"
-                    : "Nothing listed yet — launch one first"}
-                </option>
+                <option value="">No tokens yet</option>
               )}
               {visibleLaunches.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.symbol} — {item.name} ({shortAddress(item.address)})
+                  {item.symbol} — {item.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="field">
-            <span className="field-label">What do you want to do?</span>
-            <div className="side-toggle">
-              <button
-                type="button"
-                className={`side-btn ${side === "buy" ? "active" : ""}`}
-                onClick={() => setSide("buy")}
-              >
-                Buy with ETH
+          <div className="swap-leg">
+            <div className="swap-leg-head">
+              <span>You pay</span>
+              <button type="button" className="swap-max" onClick={setMax}>
+                Balance {Number(payBalance) ? Number(payBalance).toPrecision(6) : payBalance}
               </button>
-              <button
-                type="button"
-                className={`side-btn ${side === "sell" ? "active" : ""}`}
-                onClick={() => setSide("sell")}
-              >
-                Sell for ETH
-              </button>
+            </div>
+            <div className="swap-leg-row">
+              <input
+                className="swap-amount"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                inputMode="decimal"
+                placeholder="0"
+              />
+              <div className="swap-asset-chip">{paySymbol}</div>
             </div>
           </div>
 
-          <div className="field">
-            <label htmlFor="amount">
-              {side === "buy" ? "ETH to spend" : `Amount of ${tokenLabel}`}
-            </label>
-            <input
-              id="amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              inputMode="decimal"
-              placeholder="0.01"
-            />
+          <button type="button" className="swap-flip" onClick={flipSide} aria-label="Flip">
+            ↕
+          </button>
+
+          <div className="swap-leg">
+            <div className="swap-leg-head">
+              <span>You receive</span>
+              <span className="faint">{quoting ? "Quoting…" : "Est."}</span>
+            </div>
+            <div className="swap-leg-row">
+              <input
+                className="swap-amount"
+                value={quoteOut}
+                readOnly
+                placeholder="0"
+              />
+              <div className="swap-asset-chip">{receiveSymbol}</div>
+            </div>
+          </div>
+
+          <div className="swap-meta">
+            <span>Slippage</span>
+            <strong>1%</strong>
+            <span>Route</span>
+            <strong>Ammora curve</strong>
+            {selected && (
+              <>
+                <span>Pool</span>
+                <strong>{shortAddress(selected.curveAddress)}</strong>
+              </>
+            )}
           </div>
 
           <button
-            className="btn btn-primary"
+            className="btn btn-primary swap-submit"
             type="button"
             disabled={!ready || busy || !selected || !amount}
             onClick={runSwap}
           >
-            {busy ? "Working…" : side === "buy" ? "Buy token" : "Sell token"}
+            {!ready
+              ? "Connect wallet"
+              : busy
+                ? "Confirm in wallet…"
+                : side === "buy"
+                  ? `Buy ${selected?.symbol || "token"}`
+                  : `Sell ${selected?.symbol || "token"}`}
           </button>
 
-          {!ready && (
-            <p className="status">Connect MetaMask on GIWA Sepolia first.</p>
-          )}
-          {quoteOut && <p className="status ok">You get {quoteOut}</p>}
           {status && <p className="status">{status}</p>}
           {txHash && (
             <p className="status ok">
@@ -296,8 +383,8 @@ export function SwapForm() {
             </p>
           )}
           {error && <p className="status error">{error}</p>}
-        </div>
-      </GlassPanel>
+        </GlassPanel>
+      </div>
     </div>
   );
 }
