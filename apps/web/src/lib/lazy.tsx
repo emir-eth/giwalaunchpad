@@ -50,3 +50,9 @@ export const LazyGmBoard = lazyNamed(
   "GmBoard",
   "Opening GM / GN…",
 );
+
+export const LazyWalletLookup = lazyNamed(
+  () => import("@/components/wallet/WalletLookup"),
+  "WalletLookup",
+  "Opening wallet lookup…",
+);

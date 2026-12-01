@@ -43,6 +43,14 @@ const tiles = [
     tone: "sm",
   },
   {
+    href: "/wallet",
+    title: "Wallet",
+    body: "Look up any GIWA address — balance, tokens, and recent txs.",
+    meta: "Stats",
+    icon: "W",
+    tone: "sm",
+  },
+  {
     href: "/portfolio",
     title: "Portfolio",
     body: "Your launches, partner spots, and claimable WETH.",

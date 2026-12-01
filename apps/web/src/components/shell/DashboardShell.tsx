@@ -20,9 +20,10 @@ const nav = [
   { href: "/launch", label: "Launch", index: "02" },
   { href: "/markets", label: "Markets", index: "03" },
   { href: "/swap", label: "Swap", index: "04" },
-  { href: "/fees", label: "Fees", index: "05" },
-  { href: "/gm", label: "GM / GN", index: "06" },
-  { href: "/portfolio", label: "Portfolio", index: "07" },
+  { href: "/wallet", label: "Wallet", index: "05" },
+  { href: "/fees", label: "Fees", index: "06" },
+  { href: "/gm", label: "GM / GN", index: "07" },
+  { href: "/portfolio", label: "Portfolio", index: "08" },
 ];
 
 export function DashboardShell({ children }: { children: ReactNode }) {
@@ -144,7 +145,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <nav className="mobile-nav glass">
         {nav
           .filter((item) =>
-            ["/", "/launch", "/markets", "/swap", "/gm"].includes(item.href),
+            ["/", "/launch", "/markets", "/swap", "/wallet"].includes(item.href),
           )
           .map((item) => {
             const active =
