@@ -17,7 +17,7 @@ import {
 import { explorerAddress, shortAddress } from "@/lib/format";
 
 type Row = LaunchItem & { stats?: CurveStats | null; statsError?: boolean };
-type SortKey = "hot" | "mc" | "new";
+type SortKey = "price" | "new";
 
 async function mapPool<T, R>(
   items: T[],
@@ -42,18 +42,9 @@ function sortRows(rows: Row[], sort: SortKey): Row[] {
   if (sort === "new") return rows;
   const copy = [...rows];
   copy.sort((a, b) => {
-    if (sort === "mc") {
-      const am = a.stats?.marketCapEth ?? -1;
-      const bm = b.stats?.marketCapEth ?? -1;
-      if (bm !== am) return bm - am;
-    }
-    const ar = a.stats?.raisedEth ?? -1;
-    const br = b.stats?.raisedEth ?? -1;
-    if (br !== ar) return br - ar;
-    const ap = a.stats?.progressPct ?? -1;
-    const bp = b.stats?.progressPct ?? -1;
-    if (bp !== ap) return bp - ap;
-    return 0;
+    const ap = a.stats?.priceEth ?? -1;
+    const bp = b.stats?.priceEth ?? -1;
+    return bp - ap;
   });
   return copy;
 }
@@ -65,7 +56,7 @@ export function MarketsList() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
-  const [sort, setSort] = useState<SortKey>("hot");
+  const [sort, setSort] = useState<SortKey>("price");
 
   useEffect(() => {
     if (!publicClient) return;
@@ -139,23 +130,16 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Giwa Launchpad tokens. Raised and graduation come from the curve; price is ETH per token."
+        subtitle="Giwa Launchpad tokens — spot price in ETH per token."
       />
 
       <div className="side-toggle market-sort">
         <button
           type="button"
-          className={`side-btn ${sort === "hot" ? "active" : ""}`}
-          onClick={() => setSort("hot")}
+          className={`side-btn ${sort === "price" ? "active" : ""}`}
+          onClick={() => setSort("price")}
         >
-          Hot
-        </button>
-        <button
-          type="button"
-          className={`side-btn ${sort === "mc" ? "active" : ""}`}
-          onClick={() => setSort("mc")}
-        >
-          Market cap
+          Price
         </button>
         <button
           type="button"
@@ -171,7 +155,7 @@ export function MarketsList() {
           <p className="status">Loading markets…</p>
         </GlassPanel>
       )}
-      {enriching && <p className="status">Updating MC &amp; progress…</p>}
+      {enriching && <p className="status">Updating prices…</p>}
       {error && (
         <GlassPanel className="p-6">
           <p className="status error">{error}</p>
@@ -190,81 +174,47 @@ export function MarketsList() {
       )}
 
       <div className="market-grid">
-        {sorted.map((item, rank) => {
-          const pct = item.stats?.progressPct ?? 0;
-          return (
-            <article key={item.id} className="glass market-card">
-              <div className="market-card-top">
-                <div>
-                  <p className="market-rank">#{rank + 1}</p>
-                  <h2 className="market-title">{item.name}</h2>
-                  <p className="market-symbol">{item.symbol}</p>
-                </div>
-                <span className="pill">
-                  {item.stats?.statusLabel ?? item.status}
-                </span>
+        {sorted.map((item, rank) => (
+          <article key={item.id} className="glass market-card">
+            <div className="market-card-top">
+              <div>
+                <p className="market-rank">#{rank + 1}</p>
+                <h2 className="market-title">{item.name}</h2>
+                <p className="market-symbol">{item.symbol}</p>
               </div>
+              <span className="pill">
+                {item.stats?.statusLabel ?? item.status}
+              </span>
+            </div>
 
-              <div className="market-stats">
-                <div>
-                  <span className="eyebrow">Raised</span>
-                  <strong>
-                    {item.stats
-                      ? `${Number(item.stats.quoteReserveEth).toLocaleString(undefined, { maximumFractionDigits: 4 })} ETH`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span className="eyebrow">Goal</span>
-                  <strong>
-                    {item.stats
-                      ? `${Number(item.stats.targetEth).toLocaleString(undefined, { maximumFractionDigits: 0 })} ETH`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span className="eyebrow">Spot</span>
-                  <strong>
-                    {item.stats?.priceEth != null && item.stats.priceEth > 0
-                      ? `${formatEthCompact(item.stats.priceEth)} / ${item.symbol}`
-                      : "—"}
-                  </strong>
-                </div>
-              </div>
+            <div className="market-price">
+              <span className="eyebrow">Price</span>
+              <strong>
+                {item.stats?.priceEth != null && item.stats.priceEth > 0
+                  ? `${formatEthCompact(item.stats.priceEth)} / ${item.symbol}`
+                  : "—"}
+              </strong>
+            </div>
 
-              <div className="market-progress">
-                <div className="market-progress-head">
-                  <span>Graduation</span>
-                  <strong>{pct.toFixed(2)}%</strong>
-                </div>
-                <div className="market-progress-track">
-                  <div
-                    className="market-progress-fill"
-                    style={{ width: `${Math.min(100, pct)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="market-card-foot">
-                <a
-                  href={explorerAddress(item.address)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="quiet-link"
-                >
-                  {shortAddress(item.address)}
-                </a>
-                <Link
-                  href={`/swap?token=${item.address}`}
-                  className="btn btn-primary"
-                  style={{ padding: "10px 14px" }}
-                >
-                  Swap
-                </Link>
-              </div>
-            </article>
-          );
-        })}
+            <div className="market-card-foot">
+              <a
+                href={explorerAddress(item.address)}
+                target="_blank"
+                rel="noreferrer"
+                className="quiet-link"
+              >
+                {shortAddress(item.address)}
+              </a>
+              <Link
+                href={`/swap?token=${item.address}`}
+                className="btn btn-primary"
+                style={{ padding: "10px 14px" }}
+              >
+                Swap
+              </Link>
+            </div>
+          </article>
+        ))}
       </div>
     </div>
   );
