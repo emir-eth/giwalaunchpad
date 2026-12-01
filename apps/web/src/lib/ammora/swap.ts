@@ -1,4 +1,4 @@
-import type { Address, Hash, PublicClient, WalletClient } from "viem";
+import type { Address, Hash, Hex, PublicClient, WalletClient } from "viem";
 import { encodeFunctionData, erc20Abi, maxUint256 } from "viem";
 import { FEE_POLICY, LAUNCH_FACTORY, WETH_ADDRESS } from "../addresses";
 
@@ -28,6 +28,8 @@ export type LaunchSwapQuote = {
   /** false = buy token with WETH/ETH; true = sell token for WETH/ETH */
   baseForQuote: boolean;
 };
+
+type TxCall = { to: Address; data: Hex; value?: bigint };
 
 async function curveClient(client: PublicClient, curve: Address) {
   const { AmmoraV4LaunchCurveClient } = await import("@ammora-protocol/sdk");
@@ -64,37 +66,74 @@ export async function quoteLaunchSwap(params: {
   };
 }
 
-async function ensureAllowance(params: {
-  client: PublicClient;
-  wallet: WalletClient;
-  account: Address;
-  token: Address;
-  spender: Address;
-  amount: bigint;
-  onStatus?: (s: string) => void;
-}) {
-  const allowance = await params.client.readContract({
-    address: params.token,
+async function readAllowance(
+  client: PublicClient,
+  token: Address,
+  owner: Address,
+  spender: Address,
+) {
+  return client.readContract({
+    address: token,
     abi: erc20Abi,
     functionName: "allowance",
-    args: [params.account, params.spender],
+    args: [owner, spender],
   });
-  if (allowance >= params.amount) return;
+}
 
-  params.onStatus?.("Confirm in wallet…");
-  const hash = await params.wallet.writeContract({
-    account: params.account,
-    chain: params.wallet.chain,
-    address: params.token,
-    abi: erc20Abi,
-    functionName: "approve",
-    args: [params.spender, maxUint256],
-  });
-  await params.client.waitForTransactionReceipt({ hash });
+async function sendCallsBatched(
+  wallet: WalletClient,
+  account: Address,
+  calls: TxCall[],
+): Promise<Hash | null> {
+  if (calls.length === 0) return null;
+  if (typeof wallet.sendCalls !== "function") return null;
+  try {
+    const { id } = await wallet.sendCalls({
+      account,
+      forceAtomic: true,
+      calls: calls.map((c) => ({
+        to: c.to,
+        data: c.data,
+        value: c.value ?? 0n,
+      })),
+    });
+    if (typeof wallet.waitForCallsStatus === "function") {
+      const status = await wallet.waitForCallsStatus({ id });
+      const receipt = status.receipts?.[status.receipts.length - 1];
+      if (receipt?.transactionHash) return receipt.transactionHash;
+    }
+    // Batch accepted; no single hash — use id as stand-in for UI link skip.
+    return id as Hash;
+  } catch {
+    return null;
+  }
+}
+
+async function sendSequential(
+  client: PublicClient,
+  wallet: WalletClient,
+  account: Address,
+  calls: TxCall[],
+  onStatus?: (s: string) => void,
+): Promise<Hash> {
+  let last: Hash = "0x" as Hash;
+  for (const call of calls) {
+    onStatus?.("Confirm in wallet…");
+    last = await wallet.sendTransaction({
+      account,
+      chain: wallet.chain,
+      to: call.to,
+      data: call.data,
+      value: call.value ?? 0n,
+    });
+    await client.waitForTransactionReceipt({ hash: last });
+  }
+  return last;
 }
 
 /**
- * Buy with native ETH (wrap → V4 curve) or sell token for ETH (curve → unwrap).
+ * Buy with ETH or sell for ETH on a V4 launch curve.
+ * Prefers one MetaMask batch (wrap/approve/swap together); falls back to fewer sequential txs.
  */
 export async function executeLaunchSwap(params: {
   client: PublicClient;
@@ -107,9 +146,7 @@ export async function executeLaunchSwap(params: {
   slippageBps?: number;
   onStatus?: (s: string) => void;
 }): Promise<{ hash: Hash; quote: LaunchSwapQuote }> {
-  const {
-    classifyAmmoraV4ExactInputFill,
-  } = await import("@ammora-protocol/sdk");
+  const { classifyAmmoraV4ExactInputFill } = await import("@ammora-protocol/sdk");
   const sdk = await curveClient(params.client, params.curve);
   const recipient = params.recipient ?? params.account;
   const slippageBps = params.slippageBps ?? 100;
@@ -118,12 +155,11 @@ export async function executeLaunchSwap(params: {
 
   const rawQuote = await sdk.quoteExactInput(params.amountIn, baseForQuote);
   const fill = classifyAmmoraV4ExactInputFill(rawQuote, baseForQuote);
-  const allowPartialFill = fill.allowPartialFill;
 
   const planned = await sdk.planSwapExactInput({
     includedAmountIn: params.amountIn,
     baseForQuote,
-    allowPartialFill,
+    allowPartialFill: fill.allowPartialFill,
     slippageBps,
     recipient,
     deadline,
@@ -137,66 +173,97 @@ export async function executeLaunchSwap(params: {
     baseForQuote,
   };
 
-  if (params.buying) {
-    // Curve takes WETH; wrap ETH first (shown as a normal wallet confirm).
-    params.onStatus?.("Confirm in wallet…");
-    const wrapHash = await params.wallet.sendTransaction({
-      account: params.account,
-      chain: params.wallet.chain,
-      to: WETH_ADDRESS,
-      data: encodeFunctionData({ abi: wethAbi, functionName: "deposit" }),
-      value: params.amountIn,
-    });
-    await params.client.waitForTransactionReceipt({ hash: wrapHash });
+  const spender = planned.approvalRequirement.spender;
+  const calls: TxCall[] = [];
 
-    const spender = planned.approvalRequirement.spender;
-    await ensureAllowance({
-      client: params.client,
-      wallet: params.wallet,
-      account: params.account,
-      token: WETH_ADDRESS,
-      spender,
-      amount: params.amountIn,
-      onStatus: () => params.onStatus?.("Confirm in wallet…"),
+  if (params.buying) {
+    const wethBal = await params.client.readContract({
+      address: WETH_ADDRESS,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [params.account],
     });
+    const needWrap =
+      wethBal >= params.amountIn ? 0n : params.amountIn - wethBal;
+    if (needWrap > 0n) {
+      calls.push({
+        to: WETH_ADDRESS,
+        data: encodeFunctionData({ abi: wethAbi, functionName: "deposit" }),
+        value: needWrap,
+      });
+    }
+
+    const allowance = await readAllowance(
+      params.client,
+      WETH_ADDRESS,
+      params.account,
+      spender,
+    );
+    if (allowance < params.amountIn) {
+      calls.push({
+        to: WETH_ADDRESS,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [spender, maxUint256],
+        }),
+      });
+    }
   } else {
-    const spender = planned.approvalRequirement.spender;
-    await ensureAllowance({
-      client: params.client,
-      wallet: params.wallet,
-      account: params.account,
-      token: planned.approvalRequirement.token,
+    const token = planned.approvalRequirement.token;
+    const allowance = await readAllowance(
+      params.client,
+      token,
+      params.account,
       spender,
-      amount: params.amountIn,
-      onStatus: () => params.onStatus?.("Confirm in wallet…"),
-    });
+    );
+    if (allowance < params.amountIn) {
+      calls.push({
+        to: token,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [spender, maxUint256],
+        }),
+      });
+    }
   }
 
-  params.onStatus?.("Confirm in wallet…");
-  const swapHash = await params.wallet.sendTransaction({
-    account: params.account,
-    chain: params.wallet.chain,
+  calls.push({
     to: planned.transaction.to,
     data: planned.transaction.data,
     value: planned.transaction.value ?? 0n,
   });
-  await params.client.waitForTransactionReceipt({ hash: swapHash });
 
+  // Sell: unwrap WETH → ETH in the same batch when possible.
   if (!params.buying && quote.amountOut > 0n) {
-    params.onStatus?.("Confirm in wallet…");
-    const unwrapHash = await params.wallet.writeContract({
-      account: params.account,
-      chain: params.wallet.chain,
-      address: WETH_ADDRESS,
-      abi: wethAbi,
-      functionName: "withdraw",
-      args: [quote.amountOut],
+    calls.push({
+      to: WETH_ADDRESS,
+      data: encodeFunctionData({
+        abi: wethAbi,
+        functionName: "withdraw",
+        args: [quote.amountOut],
+      }),
     });
-    await params.client.waitForTransactionReceipt({ hash: unwrapHash });
-    return { hash: unwrapHash, quote };
   }
 
-  return { hash: swapHash, quote };
+  params.onStatus?.("Confirm in wallet…");
+  const batched = await sendCallsBatched(params.wallet, params.account, calls);
+  if (batched) {
+    params.onStatus?.("Swap confirmed");
+    return { hash: batched, quote };
+  }
+
+  // Fallback: one MetaMask popup per step (only the steps we still need).
+  const hash = await sendSequential(
+    params.client,
+    params.wallet,
+    params.account,
+    calls,
+    params.onStatus,
+  );
+  params.onStatus?.("Swap confirmed");
+  return { hash, quote };
 }
 
 /** @deprecated Prefer quoteLaunchSwap / executeLaunchSwap for V4 curves. */

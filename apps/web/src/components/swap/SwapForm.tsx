@@ -407,7 +407,7 @@ export function SwapForm() {
     <div className="stack">
       <PageHeader
         title="Swap"
-        subtitle="Buy with ETH or sell for ETH. The estimate updates as you type."
+        subtitle="Buy with ETH or sell for ETH. Estimate updates as you type. First trade may need wrap/approve; MetaMask should batch when it can."
       />
 
       <div className="swap-shell">
