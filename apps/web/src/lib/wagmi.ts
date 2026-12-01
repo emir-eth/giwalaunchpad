@@ -1,8 +1,9 @@
 "use client";
 
-import { http, createConfig, createStorage, cookieStorage } from "wagmi";
+import { createConfig, createStorage, cookieStorage } from "wagmi";
 import { injected } from "@wagmi/connectors/injected";
 import { giwaSepolia } from "./chain";
+import { giwaTransport } from "./rpc";
 
 export const wagmiConfig = createConfig({
   chains: [giwaSepolia],
@@ -16,14 +17,13 @@ export const wagmiConfig = createConfig({
     }),
   ],
   transports: {
-    [giwaSepolia.id]: http(
-      process.env.NEXT_PUBLIC_GIWA_RPC_URL ?? "https://sepolia-rpc.giwa.io",
-    ),
+    [giwaSepolia.id]: giwaTransport(),
   },
   ssr: true,
   storage: createStorage({
     storage: cookieStorage,
   }),
+  pollingInterval: 8_000,
 });
 
 declare module "wagmi" {

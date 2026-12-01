@@ -54,23 +54,16 @@ export function MarketsList() {
         if (cancelled) return;
         setRows(result.items);
 
-        const enriched = await mapPool(result.items, 3, async (item) => {
+        // One-at-a-time + pause — public GIWA RPC rate-limits hard (429).
+        const enriched = await mapPool(result.items, 1, async (item) => {
           try {
-            const { erc20Abi } = await import("viem");
-            const decimals = Number(
-              await publicClient
-                .readContract({
-                  abi: erc20Abi,
-                  address: item.address,
-                  functionName: "decimals",
-                })
-                .catch(() => 18),
-            );
+            await new Promise((r) => setTimeout(r, 350));
             const stats = await readCurveStats({
               client: publicClient,
               curve: item.curveAddress,
               token: item.address,
-              decimals,
+              decimals: 18,
+              withPrice: false,
             });
             return { ...item, stats } satisfies Row;
           } catch {
@@ -95,7 +88,7 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Live Ammora launches on GIWA Sepolia. Progress is graduation fill; MC is an ETH estimate from a small curve quote."
+        subtitle="Live Ammora launches on GIWA Sepolia. Progress = graduation fill. Price/MC load lightly to avoid RPC limits — tap Trade to swap."
       />
 
       {loading && rows.length === 0 && (

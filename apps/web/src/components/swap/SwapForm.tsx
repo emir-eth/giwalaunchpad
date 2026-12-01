@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Address } from "viem";
 import { erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
 import {
@@ -34,6 +35,8 @@ export function SwapForm() {
   const [launches, setLaunches] = useState<LaunchItem[]>(() => peekLaunchCache());
   const [loadingMarkets, setLoadingMarkets] = useState(true);
   const [mineOnly, setMineOnly] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [side, setSide] = useState<Side>("buy");
   const [amount, setAmount] = useState("0.01");
@@ -44,6 +47,9 @@ export function SwapForm() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
 
   const visibleLaunches = useMemo(() => {
     if (!mineOnly || !address) return launches;
@@ -52,6 +58,17 @@ export function SwapForm() {
     );
   }, [launches, mineOnly, address]);
 
+  const filteredLaunches = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return visibleLaunches;
+    return visibleLaunches.filter(
+      (item) =>
+        item.symbol.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.address.toLowerCase().includes(q),
+    );
+  }, [visibleLaunches, pickerQuery]);
+
   const selected = useMemo(
     () => visibleLaunches.find((item) => item.id === selectedId) ?? null,
     [visibleLaunches, selectedId],
@@ -59,14 +76,14 @@ export function SwapForm() {
 
   const { data: ethBalance } = useBalance({
     address,
-    query: { enabled: !!address },
+    query: { enabled: !!address, refetchInterval: 12_000 },
   });
   const { data: tokenBalanceRaw } = useReadContract({
     address: selected?.address,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
-    query: { enabled: !!address && !!selected },
+    query: { enabled: !!address && !!selected, refetchInterval: 12_000 },
   });
 
   useEffect(() => {
@@ -131,58 +148,51 @@ export function SwapForm() {
     };
   }, [publicClient, selected]);
 
-  // Live quote while typing
+  // Clear stale quote when inputs change — quote only on demand (saves RPC).
   useEffect(() => {
-    if (!publicClient || !address || !selected || !amount) {
+    setQuoteOut("");
+    setError(null);
+  }, [selectedId, side, amount]);
+
+  async function getQuote() {
+    if (!publicClient || !address || !selected || !amount) return;
+    setQuoting(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const swaps = await createSwapClient(publicClient);
+      const buying = side === "buy";
+      const tokenIn = (buying ? WETH_ADDRESS : selected.address) as Address;
+      const decimals = buying ? 18 : tokenDecimals;
+      const amountIn = parseUnits(amount || "0", decimals);
+      if (amountIn <= 0n) throw new Error("Enter an amount greater than 0");
+
+      const prepared = await swaps.prepareExactIn({
+        model: SWAP_MODEL,
+        pool: selected.curveAddress,
+        tokenIn,
+        inputAsset: buying ? "native" : "erc20",
+        outputAsset: buying ? "erc20" : "native",
+        amountIn,
+        payer: address,
+        recipient: address,
+        slippageBps: 100,
+        executionMode: "direct-wallet",
+      });
+      const outDecimals = buying ? tokenDecimals : 18;
+      setQuoteOut(formatToken(prepared.quote.expectedAmountOut, outDecimals, 6));
+    } catch (e) {
       setQuoteOut("");
-      return;
+      const msg = e instanceof Error ? e.message : "Quote failed";
+      setError(
+        /429|rate limit/i.test(msg)
+          ? "RPC rate limited — wait a few seconds and try Quote again."
+          : msg,
+      );
+    } finally {
+      setQuoting(false);
     }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setQuoting(true);
-      setError(null);
-      try {
-        const swaps = await createSwapClient(publicClient);
-        const buying = side === "buy";
-        const tokenIn = (buying ? WETH_ADDRESS : selected.address) as Address;
-        const decimals = buying ? 18 : tokenDecimals;
-        const amountIn = parseUnits(amount || "0", decimals);
-        if (amountIn <= 0n) {
-          if (!cancelled) setQuoteOut("");
-          return;
-        }
-        const prepared = await swaps.prepareExactIn({
-          model: SWAP_MODEL,
-          pool: selected.curveAddress,
-          tokenIn,
-          inputAsset: buying ? "native" : "erc20",
-          outputAsset: buying ? "erc20" : "native",
-          amountIn,
-          payer: address,
-          recipient: address,
-          slippageBps: 100,
-          executionMode: "direct-wallet",
-        });
-        const outDecimals = buying ? tokenDecimals : 18;
-        if (!cancelled) {
-          setQuoteOut(
-            formatToken(prepared.quote.expectedAmountOut, outDecimals, 6),
-          );
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setQuoteOut("");
-          setError(e instanceof Error ? e.message : "Quote failed");
-        }
-      } finally {
-        if (!cancelled) setQuoting(false);
-      }
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [publicClient, address, selected, amount, side, tokenDecimals]);
+  }
 
   function flipSide() {
     setSide((s) => (s === "buy" ? "sell" : "buy"));
@@ -194,18 +204,30 @@ export function SwapForm() {
   function setMax() {
     if (side === "buy") {
       if (!ethBalance) return;
-      // leave a little for gas
-      const wei = ethBalance.value > parseUnits("0.002", 18)
-        ? ethBalance.value - parseUnits("0.002", 18)
-        : 0n;
+      const wei =
+        ethBalance.value > parseUnits("0.002", 18)
+          ? ethBalance.value - parseUnits("0.002", 18)
+          : 0n;
       setAmount(formatEther(wei));
     } else if (tokenBalanceRaw !== undefined) {
       setAmount(formatUnits(tokenBalanceRaw, tokenDecimals));
     }
   }
 
+  function pickToken(item: LaunchItem) {
+    setSelectedId(item.id);
+    setPickerOpen(false);
+    setPickerQuery("");
+    setQuoteOut("");
+    setError(null);
+  }
+
   async function runSwap() {
     if (!publicClient || !walletClient || !address || !selected) return;
+    if (!quoteOut) {
+      await getQuote();
+      return;
+    }
     setBusy(true);
     setError(null);
     setTxHash(null);
@@ -237,7 +259,12 @@ export function SwapForm() {
       setTxHash(result.hash);
       setStatus("Swap confirmed");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Swap failed");
+      const msg = e instanceof Error ? e.message : "Swap failed";
+      setError(
+        /429|rate limit/i.test(msg)
+          ? "RPC rate limited — wait a few seconds and retry."
+          : msg,
+      );
       setStatus(null);
     } finally {
       setBusy(false);
@@ -258,61 +285,119 @@ export function SwapForm() {
         ? formatUnits(tokenBalanceRaw, tokenDecimals)
         : "—";
 
+  const picker =
+    mounted &&
+    pickerOpen &&
+    createPortal(
+      <div
+        className="token-picker-backdrop"
+        role="presentation"
+        onClick={() => setPickerOpen(false)}
+      >
+        <div
+          className="token-picker"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select token"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="token-picker-head">
+            <h3>Select a token</h3>
+            <button
+              type="button"
+              className="wallet-modal-close"
+              aria-label="Close"
+              onClick={() => setPickerOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+          <div className="side-toggle" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className={`side-btn ${!mineOnly ? "active" : ""}`}
+              onClick={() => setMineOnly(false)}
+            >
+              All launches
+            </button>
+            <button
+              type="button"
+              className={`side-btn ${mineOnly ? "active" : ""}`}
+              onClick={() => setMineOnly(true)}
+              disabled={!address}
+            >
+              Mine only
+            </button>
+          </div>
+          <input
+            className="token-picker-search"
+            value={pickerQuery}
+            onChange={(e) => setPickerQuery(e.target.value)}
+            placeholder="Search name, symbol, or address"
+            autoFocus
+          />
+          <div className="token-picker-list">
+            {loadingMarkets && <p className="status">Loading…</p>}
+            {!loadingMarkets && filteredLaunches.length === 0 && (
+              <p className="status">No matches</p>
+            )}
+            {filteredLaunches.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`token-picker-item ${item.id === selectedId ? "active" : ""}`}
+                onClick={() => pickToken(item)}
+              >
+                <span className="token-picker-sym">{item.symbol}</span>
+                <span className="token-picker-meta">
+                  <strong>{item.name}</strong>
+                  <span>{shortAddress(item.address)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+
   return (
     <div className="stack">
       <PageHeader
         title="Swap"
-        subtitle="Uniswap-style exact-in trade on Ammora bonding curves. ETH in, token out — or the reverse."
+        subtitle="Pick a token, enter amount, hit Quote, then Swap. Quotes are on-demand to avoid RPC rate limits."
       />
 
       <div className="swap-shell">
         <GlassPanel className="swap-card">
-          <div className="swap-card-top">
-            <div className="side-toggle swap-filter">
-              <button
-                type="button"
-                className={`side-btn ${!mineOnly ? "active" : ""}`}
-                onClick={() => setMineOnly(false)}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                className={`side-btn ${mineOnly ? "active" : ""}`}
-                onClick={() => setMineOnly(true)}
-                disabled={!address}
-              >
-                Mine
-              </button>
-            </div>
-            <select
-              className="swap-token-select"
-              value={selectedId}
-              disabled={loadingMarkets || visibleLaunches.length === 0}
-              onChange={(e) => {
-                setSelectedId(e.target.value);
-                setQuoteOut("");
-                setTxHash(null);
-                setError(null);
-              }}
-            >
-              {loadingMarkets && <option value="">Loading markets…</option>}
-              {!loadingMarkets && visibleLaunches.length === 0 && (
-                <option value="">No tokens yet</option>
+          <button
+            type="button"
+            className="swap-token-btn"
+            onClick={() => setPickerOpen(true)}
+            disabled={loadingMarkets}
+          >
+            <span className="eyebrow">Token</span>
+            <span className="swap-token-btn-main">
+              {selected ? (
+                <>
+                  <strong>{selected.symbol}</strong>
+                  <span>{selected.name}</span>
+                </>
+              ) : (
+                <strong>{loadingMarkets ? "Loading…" : "Select token"}</strong>
               )}
-              {visibleLaunches.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.symbol} — {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
+            </span>
+            <span className="swap-token-btn-chevron">▾</span>
+          </button>
 
           <div className="swap-leg">
             <div className="swap-leg-head">
               <span>You pay</span>
               <button type="button" className="swap-max" onClick={setMax}>
-                Balance {Number(payBalance) ? Number(payBalance).toPrecision(6) : payBalance}
+                Balance{" "}
+                {Number(payBalance)
+                  ? Number(payBalance).toPrecision(6)
+                  : payBalance}
               </button>
             </div>
             <div className="swap-leg-row">
@@ -327,7 +412,12 @@ export function SwapForm() {
             </div>
           </div>
 
-          <button type="button" className="swap-flip" onClick={flipSide} aria-label="Flip">
+          <button
+            type="button"
+            className="swap-flip"
+            onClick={flipSide}
+            aria-label="Flip"
+          >
             ↕
           </button>
 
@@ -360,20 +450,32 @@ export function SwapForm() {
             )}
           </div>
 
-          <button
-            className="btn btn-primary swap-submit"
-            type="button"
-            disabled={!ready || busy || !selected || !amount}
-            onClick={runSwap}
-          >
-            {!ready
-              ? "Connect wallet"
-              : busy
-                ? "Confirm in wallet…"
-                : side === "buy"
-                  ? `Buy ${selected?.symbol || "token"}`
-                  : `Sell ${selected?.symbol || "token"}`}
-          </button>
+          <div className="swap-actions">
+            <button
+              className="btn btn-ghost"
+              type="button"
+              disabled={!ready || quoting || !selected || !amount}
+              onClick={getQuote}
+            >
+              {quoting ? "Quoting…" : "Quote"}
+            </button>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={!ready || busy || !selected || !amount}
+              onClick={runSwap}
+            >
+              {!ready
+                ? "Connect wallet"
+                : busy
+                  ? "Confirm…"
+                  : !quoteOut
+                    ? "Quote & swap"
+                    : side === "buy"
+                      ? `Buy ${selected?.symbol || "token"}`
+                      : `Sell ${selected?.symbol || "token"}`}
+            </button>
+          </div>
 
           {status && <p className="status">{status}</p>}
           {txHash && (
@@ -386,6 +488,7 @@ export function SwapForm() {
           {error && <p className="status error">{error}</p>}
         </GlassPanel>
       </div>
+      {picker}
     </div>
   );
 }
