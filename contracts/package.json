@@ -1,0 +1,14 @@
+{
+  "name": "giwa-launchpad-contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compile": "node scripts/compile.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "devDependencies": {
+    "solc": "0.8.24",
+    "viem": "2.57.20",
+    "dotenv": "16.4.7"
+  }
+}
