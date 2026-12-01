@@ -261,12 +261,15 @@ textarea {
   z-index: 2;
 }
 
-/* Sharp rim light on the outer edge — mostly transparent, one color pass */
-.sidebar-shell::before {
+/*
+  Rim-only layers: mask punches out the interior so the conic
+  never fills the panel — even while .sidebar fade/rise runs.
+*/
+.sidebar-shell::before,
+.sidebar-shell::after {
   content: "";
   position: absolute;
-  inset: -2px;
-  border-radius: inherit;
+  pointer-events: none;
   background: conic-gradient(
     from var(--rim-angle),
     transparent 0deg,
@@ -280,16 +283,29 @@ textarea {
     transparent 360deg
   );
   animation: rim-spin 6.5s linear infinite;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Sharp rim light on the outer edge */
+.sidebar-shell::before {
+  inset: -2px;
+  border-radius: inherit;
+  padding: 3px;
   z-index: 0;
-  pointer-events: none;
 }
 
 /* Soft outer glow following the same arc */
 .sidebar-shell::after {
-  content: "";
-  position: absolute;
   inset: -14px;
   border-radius: calc(var(--radius) + 12px);
+  padding: 16px;
   background: conic-gradient(
     from var(--rim-angle),
     transparent 0deg,
@@ -301,9 +317,7 @@ textarea {
     transparent 360deg
   );
   filter: blur(16px);
-  animation: rim-spin 6.5s linear infinite;
   z-index: -1;
-  pointer-events: none;
 }
 
 @keyframes rim-spin {
@@ -321,9 +335,19 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 28px;
-  animation: rise-in 0.7s ease both;
+  /* transform only — opacity fade was flashing the conic through */
+  animation: sidebar-rise 0.7s ease both;
   overflow: hidden;
   border-radius: calc(var(--radius) - 2px);
+}
+
+@keyframes sidebar-rise {
+  from {
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* Opaque enough to hide the conic fill — color only shows in the rim gap */
