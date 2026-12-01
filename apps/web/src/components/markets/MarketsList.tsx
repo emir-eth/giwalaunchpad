@@ -215,7 +215,9 @@ export function MarketsList() {
                 <div>
                   <span className="eyebrow">Price</span>
                   <strong>
-                    {formatEthCompact(item.stats?.priceEth ?? null)}
+                    {item.stats?.priceEth && item.stats.priceEth > 0
+                      ? `${(1 / item.stats.priceEth).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.symbol} / ETH`
+                      : "—"}
                   </strong>
                 </div>
                 <div>

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
-import type { Address } from "viem";
 import { erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
 import {
   useAccount,
@@ -12,21 +11,17 @@ import {
   useReadContract,
   useWalletClient,
 } from "wagmi";
-import type { AmmoraSwapModel } from "@ammora-protocol/sdk";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
-import { WETH_ADDRESS } from "@/lib/ammora/fees";
 import {
   fetchLaunches,
   peekLaunchCache,
   type LaunchItem,
 } from "@/lib/ammora/launches";
-import { createSwapClient } from "@/lib/ammora/swap";
+import { executeLaunchSwap, quoteLaunchSwap } from "@/lib/ammora/swap";
 import { GIWA_CHAIN_ID } from "@/lib/chain";
 import { explorerTx, formatToken, shortAddress } from "@/lib/format";
 
 type Side = "buy" | "sell";
-
-const SWAP_MODEL: AmmoraSwapModel = "dbc";
 
 export function SwapForm() {
   const { address, isConnected, chainId } = useAccount();
@@ -160,45 +155,37 @@ export function SwapForm() {
     };
   }, [publicClient, selected]);
 
-  // Clear stale quote when inputs change — quote only on demand (saves RPC).
   useEffect(() => {
     setQuoteOut("");
     setError(null);
   }, [selectedId, side, amount]);
 
-  async function getQuote() {
-    if (!publicClient || !address || !selected || !amount) return;
+  async function refreshQuote() {
+    if (!publicClient || !selected || !amount) return;
     setQuoting(true);
     setError(null);
     setStatus(null);
     try {
-      const swaps = await createSwapClient(publicClient);
       const buying = side === "buy";
-      const tokenIn = (buying ? WETH_ADDRESS : selected.address) as Address;
       const decimals = buying ? 18 : tokenDecimals;
       const amountIn = parseUnits(amount || "0", decimals);
       if (amountIn <= 0n) throw new Error("Enter an amount greater than 0");
 
-      const prepared = await swaps.prepareExactIn({
-        model: SWAP_MODEL,
-        pool: selected.curveAddress,
-        tokenIn,
-        inputAsset: buying ? "native" : "erc20",
-        outputAsset: buying ? "erc20" : "native",
+      const quote = await quoteLaunchSwap({
+        client: publicClient,
+        curve: selected.curveAddress,
+        buying,
         amountIn,
-        payer: address,
-        recipient: address,
         slippageBps: 100,
-        executionMode: "direct-wallet",
       });
       const outDecimals = buying ? tokenDecimals : 18;
-      setQuoteOut(formatToken(prepared.quote.expectedAmountOut, outDecimals, 6));
+      setQuoteOut(formatToken(quote.amountOut, outDecimals, 6));
     } catch (e) {
       setQuoteOut("");
       const msg = e instanceof Error ? e.message : "Quote failed";
       setError(
         /429|rate limit/i.test(msg)
-          ? "RPC rate limited — wait a few seconds and try Quote again."
+          ? "RPC rate limited — wait a few seconds and hit Refresh."
           : msg,
       );
     } finally {
@@ -217,8 +204,8 @@ export function SwapForm() {
     if (side === "buy") {
       if (!ethBalance) return;
       const wei =
-        ethBalance.value > parseUnits("0.002", 18)
-          ? ethBalance.value - parseUnits("0.002", 18)
+        ethBalance.value > parseUnits("0.003", 18)
+          ? ethBalance.value - parseUnits("0.003", 18)
           : 0n;
       setAmount(formatEther(wei));
     } else if (tokenBalanceRaw !== undefined) {
@@ -236,37 +223,38 @@ export function SwapForm() {
 
   async function runSwap() {
     if (!publicClient || !walletClient || !address || !selected) return;
-    if (!quoteOut) {
-      await getQuote();
-      return;
-    }
     setBusy(true);
     setError(null);
     setTxHash(null);
-    setStatus("Confirm in MetaMask…");
     try {
-      const swaps = await createSwapClient(publicClient);
       const buying = side === "buy";
-      const tokenIn = (buying ? WETH_ADDRESS : selected.address) as Address;
       const decimals = buying ? 18 : tokenDecimals;
       const amountIn = parseUnits(amount || "0", decimals);
       if (amountIn <= 0n) throw new Error("Enter an amount greater than 0");
 
-      const prepared = await swaps.prepareExactIn({
-        model: SWAP_MODEL,
-        pool: selected.curveAddress,
-        tokenIn,
-        inputAsset: buying ? "native" : "erc20",
-        outputAsset: buying ? "erc20" : "native",
+      // Refresh estimate first so the receive field updates.
+      setQuoting(true);
+      const quoted = await quoteLaunchSwap({
+        client: publicClient,
+        curve: selected.curveAddress,
+        buying,
         amountIn,
-        payer: address,
+        slippageBps: 100,
+      });
+      const outDecimals = buying ? tokenDecimals : 18;
+      setQuoteOut(formatToken(quoted.amountOut, outDecimals, 6));
+      setQuoting(false);
+
+      const result = await executeLaunchSwap({
+        client: publicClient,
+        wallet: walletClient,
+        account: address,
+        curve: selected.curveAddress,
+        buying,
+        amountIn,
         recipient: address,
         slippageBps: 100,
-        executionMode: "direct-wallet",
-      });
-
-      const result = await prepared.execute(walletClient, {
-        onStatus: (s) => setStatus(s.type),
+        onStatus: setStatus,
       });
       setTxHash(result.hash);
       setStatus("Swap confirmed");
@@ -275,10 +263,13 @@ export function SwapForm() {
       setError(
         /429|rate limit/i.test(msg)
           ? "RPC rate limited — wait a few seconds and retry."
-          : msg,
+          : /execution registry|not enabled/i.test(msg)
+            ? "This curve isn’t on the native router path. Try again — swaps now use the V4 curve directly."
+            : msg,
       );
       setStatus(null);
     } finally {
+      setQuoting(false);
       setBusy(false);
     }
   }
@@ -377,7 +368,7 @@ export function SwapForm() {
     <div className="stack">
       <PageHeader
         title="Swap"
-        subtitle="Pick a token, enter amount, hit Quote, then Swap. Quotes are on-demand to avoid RPC rate limits."
+        subtitle="Buy with ETH or sell back to ETH on the Ammora V4 curve. Refresh updates the estimate; Swap sends the trade."
       />
 
       <div className="swap-shell">
@@ -436,7 +427,7 @@ export function SwapForm() {
           <div className="swap-leg">
             <div className="swap-leg-head">
               <span>You receive</span>
-              <span className="faint">{quoting ? "Quoting…" : "Est."}</span>
+              <span className="faint">{quoting ? "Refreshing…" : "Est."}</span>
             </div>
             <div className="swap-leg-row">
               <input
@@ -453,7 +444,7 @@ export function SwapForm() {
             <span>Slippage</span>
             <strong>1%</strong>
             <span>Route</span>
-            <strong>Ammora curve</strong>
+            <strong>V4 curve</strong>
             {selected && (
               <>
                 <span>Pool</span>
@@ -466,26 +457,24 @@ export function SwapForm() {
             <button
               className="btn btn-ghost"
               type="button"
-              disabled={!ready || quoting || !selected || !amount}
-              onClick={getQuote}
+              disabled={!ready || quoting || busy || !selected || !amount}
+              onClick={refreshQuote}
             >
-              {quoting ? "Quoting…" : "Quote"}
+              {quoting ? "…" : "Refresh"}
             </button>
             <button
               className="btn btn-primary"
               type="button"
-              disabled={!ready || busy || !selected || !amount}
+              disabled={!ready || busy || quoting || !selected || !amount}
               onClick={runSwap}
             >
               {!ready
                 ? "Connect wallet"
                 : busy
                   ? "Confirm…"
-                  : !quoteOut
-                    ? "Quote & swap"
-                    : side === "buy"
-                      ? `Buy ${selected?.symbol || "token"}`
-                      : `Sell ${selected?.symbol || "token"}`}
+                  : side === "buy"
+                    ? `Swap for ${selected?.symbol || "token"}`
+                    : `Swap for ETH`}
             </button>
           </div>
 
