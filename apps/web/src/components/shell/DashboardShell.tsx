@@ -38,12 +38,17 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           <Link href="/" className="brand-mark">
             <span className="brand-glyph" aria-hidden>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/giwalaunchpad-logo.png" alt="" width={72} height={72} />
+              <img
+                src="/giwalaunchpad-logo.png"
+                alt=""
+                width={96}
+                height={96}
+              />
             </span>
             <BrandWordmark className="brand" />
           </Link>
           <p className="brand-sub">
-            Ammora launchpad on GIWA Sepolia.
+            Built on Ammora · GIWA Sepolia
           </p>
         </div>
 
