@@ -36,7 +36,6 @@ export function FeesPanel() {
 
   const [feeVault, setFeeVault] = useState<Address | null>(null);
   const [rows, setRows] = useState<TokenRow[]>([]);
-  const [extraToken, setExtraToken] = useState("");
   const [payout, setPayout] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,41 +52,43 @@ export function FeesPanel() {
       const vault = await getFeeVault(publicClient);
       setFeeVault(vault);
 
-      const tokens = new Set<Address>([WETH_ADDRESS]);
-      if (extraToken && isAddress(extraToken)) {
-        tokens.add(extraToken as Address);
-      }
+      const [claimable, symbol, decimals] = await Promise.all([
+        getClaimable({
+          client: publicClient,
+          feeVault: vault,
+          token: WETH_ADDRESS,
+          beneficiary: address,
+        }),
+        publicClient
+          .readContract({
+            abi: erc20Abi,
+            address: WETH_ADDRESS,
+            functionName: "symbol",
+          })
+          .catch(() => "WETH"),
+        publicClient
+          .readContract({
+            abi: erc20Abi,
+            address: WETH_ADDRESS,
+            functionName: "decimals",
+          })
+          .catch(() => 18),
+      ]);
 
-      const next: TokenRow[] = [];
-      for (const token of tokens) {
-        const [claimable, symbol, decimals] = await Promise.all([
-          getClaimable({
-            client: publicClient,
-            feeVault: vault,
-            token,
-            beneficiary: address,
-          }),
-          publicClient
-            .readContract({ abi: erc20Abi, address: token, functionName: "symbol" })
-            .catch(() => "TOKEN"),
-          publicClient
-            .readContract({ abi: erc20Abi, address: token, functionName: "decimals" })
-            .catch(() => 18),
-        ]);
-        next.push({
-          token,
+      setRows([
+        {
+          token: WETH_ADDRESS,
           symbol: String(symbol),
           decimals: Number(decimals),
           claimable,
-        });
-      }
-      setRows(next);
+        },
+      ]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load fees");
     } finally {
       setLoading(false);
     }
-  }, [publicClient, address, extraToken]);
+  }, [publicClient, address]);
 
   useEffect(() => {
     if (ready) void refresh();
@@ -120,7 +121,7 @@ export function FeesPanel() {
       <GlassPanel className="p-6">
         <PageHeader
           title="Fees"
-          subtitle="Pull creator / partner fees from the FeeVault."
+          subtitle="Claim WETH fees from the Ammora FeeVault to your payout address."
         />
 
         {!ready && (
@@ -155,21 +156,12 @@ export function FeesPanel() {
                   placeholder="0x…"
                 />
               </div>
-              <div className="field" style={{ gridColumn: "1 / -1" }}>
-                <label htmlFor="extraToken">Extra token (optional)</label>
-                <div className="flex flex-wrap gap-3">
-                  <input
-                    id="extraToken"
-                    value={extraToken}
-                    onChange={(e) => setExtraToken(e.target.value)}
-                    placeholder="Launched token address"
-                    style={{ flex: 1, minWidth: 220 }}
-                  />
-                  <button className="btn btn-ghost" type="button" onClick={() => refresh()}>
-                    Refresh
-                  </button>
-                </div>
-              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button className="btn btn-ghost" type="button" onClick={() => refresh()}>
+                Refresh
+              </button>
             </div>
 
             {loading && <p className="status">Loading fees…</p>}
@@ -214,7 +206,10 @@ export function FeesPanel() {
                           ? "0"
                           : formatToken(row.claimable, row.decimals)}
                         {row.claimable > 0n && (
-                          <span className="faint"> ({formatUnits(row.claimable, row.decimals)})</span>
+                          <span className="faint">
+                            {" "}
+                            ({formatUnits(row.claimable, row.decimals)})
+                          </span>
                         )}
                       </td>
                       <td>
@@ -232,10 +227,6 @@ export function FeesPanel() {
                 </tbody>
               </table>
             </div>
-            <p className="muted text-sm">
-              WETH is checked by default. Got fees in another token? Paste the
-              address above and hit refresh.
-            </p>
           </div>
         )}
       </GlassPanel>

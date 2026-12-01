@@ -1,4 +1,5 @@
 import type { Address, Hex, PublicClient } from "viem";
+import { erc20Abi } from "viem";
 import { LAUNCH_FACTORY } from "../addresses";
 import { GIWA_CHAIN_ID } from "../chain";
 import { createDataClient } from "./data";
@@ -13,6 +14,8 @@ export type LaunchItem = {
   status: "ACTIVE" | "PENDING" | "UNKNOWN";
   createdTxHash: Hex;
   source: "api" | "chain";
+  name: string;
+  symbol: string;
 };
 
 const launchCreatedEvent = {
@@ -29,10 +32,10 @@ const launchCreatedEvent = {
   ],
 } as const;
 
-const CACHE_KEY = "giwa-launchpad:launches-v1";
-const API_TIMEOUT_MS = 7_000;
+const CACHE_KEY = "giwa-launchpad:launches-v2";
+const API_TIMEOUT_MS = 2_000;
 const LOG_CHUNK = 8_000n;
-const LOG_LOOKBACK = 48_000n;
+const LOG_LOOKBACK = 24_000n;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -66,11 +69,44 @@ function writeCache(items: LaunchItem[]) {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify(items));
   } catch {
-    // ignore quota
+    // ignore
   }
 }
 
-async function fetchFromApi(creator?: Address): Promise<LaunchItem[]> {
+async function enrichMeta(
+  client: PublicClient,
+  items: Omit<LaunchItem, "name" | "symbol">[],
+): Promise<LaunchItem[]> {
+  return Promise.all(
+    items.map(async (item) => {
+      const [name, symbol] = await Promise.all([
+        client
+          .readContract({
+            abi: erc20Abi,
+            address: item.address,
+            functionName: "name",
+          })
+          .catch(() => "Unknown"),
+        client
+          .readContract({
+            abi: erc20Abi,
+            address: item.address,
+            functionName: "symbol",
+          })
+          .catch(() => "???"),
+      ]);
+      return {
+        ...item,
+        name: String(name),
+        symbol: String(symbol),
+      };
+    }),
+  );
+}
+
+async function fetchFromApi(
+  creator?: Address,
+): Promise<Omit<LaunchItem, "name" | "symbol">[]> {
   const data = await createDataClient();
   const page = await withTimeout(
     data.getLaunches({
@@ -96,10 +132,10 @@ async function fetchFromApi(creator?: Address): Promise<LaunchItem[]> {
 async function fetchFromChain(
   client: PublicClient,
   creator?: Address,
-): Promise<LaunchItem[]> {
+): Promise<Omit<LaunchItem, "name" | "symbol">[]> {
   const latest = await client.getBlockNumber();
   const fromFloor = latest > LOG_LOOKBACK ? latest - LOG_LOOKBACK : 0n;
-  const items: LaunchItem[] = [];
+  const items: Omit<LaunchItem, "name" | "symbol">[] = [];
 
   for (let to = latest; to >= fromFloor; ) {
     const from = to >= LOG_CHUNK ? to - LOG_CHUNK + 1n : fromFloor;
@@ -136,39 +172,47 @@ async function fetchFromChain(
     to = start - 1n;
   }
 
-  // newest first
   return items.reverse();
 }
 
-/** Data API first (short timeout); on-chain factory logs as fallback. */
+/** Chain-first (fast). Data API only if it answers in ~2s. */
 export async function fetchLaunches(params: {
   client: PublicClient;
   creator?: Address;
-  useCache?: boolean;
-}): Promise<{ items: LaunchItem[]; source: "api" | "chain" | "cache" }> {
-  const { client, creator, useCache = true } = params;
+}): Promise<{ items: LaunchItem[]; source: "api" | "chain" }> {
+  const { client, creator } = params;
 
-  if (useCache && !creator) {
-    const cached = readCache();
-    if (cached?.length) {
-      // refresh in background pattern: return cache then caller can re-fetch
-      // here we still do a live fetch below; cache only soft-starts UX via optional peek
-    }
+  const chainPromise = fetchFromChain(client, creator);
+  const apiPromise = fetchFromApi(creator).catch(() => null);
+
+  const apiRace = await Promise.race([
+    apiPromise,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), API_TIMEOUT_MS)),
+  ]);
+
+  let raw: Omit<LaunchItem, "name" | "symbol">[];
+  let source: "api" | "chain";
+
+  if (apiRace && apiRace.length > 0) {
+    raw = apiRace;
+    source = "api";
+  } else {
+    raw = await chainPromise;
+    source = "chain";
   }
 
-  try {
-    const apiItems = await fetchFromApi(creator);
-    if (!creator) writeCache(apiItems);
-    return { items: apiItems, source: "api" };
-  } catch {
-    // Data API is often down / cold on Fly — fall through to chain.
-  }
-
-  const chainItems = await fetchFromChain(client, creator);
-  if (!creator) writeCache(chainItems);
-  return { items: chainItems, source: "chain" };
+  const items = await enrichMeta(client, raw);
+  if (!creator) writeCache(items);
+  return { items, source };
 }
 
 export function peekLaunchCache(): LaunchItem[] {
   return readCache() ?? [];
+}
+
+export function labelLaunch(item: LaunchItem) {
+  if (item.symbol && item.symbol !== "???") {
+    return `${item.symbol} · ${item.name}`;
+  }
+  return item.name !== "Unknown" ? item.name : item.address;
 }

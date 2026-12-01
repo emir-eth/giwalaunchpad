@@ -21,7 +21,7 @@ const tiles = [
   {
     href: "/markets",
     title: "Markets",
-    body: "See what’s live on GIWA Sepolia right now.",
+    body: "Browse every recent Ammora launch on GIWA — not just yours.",
     meta: "Browse",
     icon: "M",
     tone: "mid",

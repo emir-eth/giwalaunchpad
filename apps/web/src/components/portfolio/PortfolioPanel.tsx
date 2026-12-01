@@ -136,6 +136,8 @@ export function PortfolioPanel() {
                 <table className="table">
                   <thead>
                     <tr>
+                      <th>Name</th>
+                      <th>Symbol</th>
                       <th>Token</th>
                       <th>Curve</th>
                       <th>Config</th>
@@ -145,6 +147,10 @@ export function PortfolioPanel() {
                   <tbody>
                     {launches.map((item) => (
                       <tr key={item.id}>
+                        <td>{item.name}</td>
+                        <td>
+                          <span className="pill">{item.symbol}</span>
+                        </td>
                         <td>
                           <a
                             href={explorerAddress(item.address)}
@@ -181,6 +187,8 @@ export function PortfolioPanel() {
                   <table className="table">
                     <thead>
                       <tr>
+                        <th>Name</th>
+                        <th>Symbol</th>
                         <th>Token</th>
                         <th>Creator</th>
                         <th>Status</th>
@@ -189,6 +197,10 @@ export function PortfolioPanel() {
                     <tbody>
                       {partnerLaunches.map((item) => (
                         <tr key={`p-${item.id}`}>
+                          <td>{item.name}</td>
+                          <td>
+                            <span className="pill">{item.symbol}</span>
+                          </td>
                           <td>
                             <a
                               href={explorerAddress(item.address)}

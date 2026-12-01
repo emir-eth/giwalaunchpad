@@ -29,6 +29,7 @@ export function SwapForm() {
 
   const [launches, setLaunches] = useState<LaunchItem[]>(() => peekLaunchCache());
   const [loadingMarkets, setLoadingMarkets] = useState(true);
+  const [mineOnly, setMineOnly] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [side, setSide] = useState<Side>("buy");
   const [amount, setAmount] = useState("0.01");
@@ -39,9 +40,16 @@ export function SwapForm() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const visibleLaunches = useMemo(() => {
+    if (!mineOnly || !address) return launches;
+    return launches.filter(
+      (item) => item.creatorAddress.toLowerCase() === address.toLowerCase(),
+    );
+  }, [launches, mineOnly, address]);
+
   const selected = useMemo(
-    () => launches.find((item) => item.id === selectedId) ?? null,
-    [launches, selectedId],
+    () => visibleLaunches.find((item) => item.id === selectedId) ?? null,
+    [visibleLaunches, selectedId],
   );
 
   useEffect(() => {
@@ -53,7 +61,13 @@ export function SwapForm() {
         const result = await fetchLaunches({ client: publicClient });
         if (cancelled) return;
         setLaunches(result.items);
-        if (result.items[0]) setSelectedId((prev) => prev || result.items[0].id);
+        if (result.items[0]) {
+          setSelectedId((prev) =>
+            prev && result.items.some((i) => i.id === prev)
+              ? prev
+              : result.items[0].id,
+          );
+        }
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Couldn’t load markets");
@@ -66,6 +80,16 @@ export function SwapForm() {
       cancelled = true;
     };
   }, [publicClient]);
+
+  useEffect(() => {
+    if (visibleLaunches.length === 0) {
+      setSelectedId("");
+      return;
+    }
+    if (!visibleLaunches.some((item) => item.id === selectedId)) {
+      setSelectedId(visibleLaunches[0].id);
+    }
+  }, [visibleLaunches, selectedId]);
 
   useEffect(() => {
     if (!publicClient || !selected) {
@@ -169,10 +193,31 @@ export function SwapForm() {
         <div className="stack" style={{ maxWidth: 520 }}>
           <div className="field">
             <label htmlFor="launch">Which token?</label>
+            <p className="field-hint">
+              List is every recent launch on the Ammora factory (not only yours).
+              Use “Mine only” to filter.
+            </p>
+            <div className="side-toggle" style={{ marginBottom: 10 }}>
+              <button
+                type="button"
+                className={`side-btn ${!mineOnly ? "active" : ""}`}
+                onClick={() => setMineOnly(false)}
+              >
+                All launches
+              </button>
+              <button
+                type="button"
+                className={`side-btn ${mineOnly ? "active" : ""}`}
+                onClick={() => setMineOnly(true)}
+                disabled={!address}
+              >
+                Mine only
+              </button>
+            </div>
             <select
               id="launch"
               value={selectedId}
-              disabled={loadingMarkets || launches.length === 0}
+              disabled={loadingMarkets || visibleLaunches.length === 0}
               onChange={(e) => {
                 setSelectedId(e.target.value);
                 setQuoteOut(null);
@@ -181,12 +226,16 @@ export function SwapForm() {
               }}
             >
               {loadingMarkets && <option value="">Loading…</option>}
-              {!loadingMarkets && launches.length === 0 && (
-                <option value="">Nothing listed yet — launch one first</option>
+              {!loadingMarkets && visibleLaunches.length === 0 && (
+                <option value="">
+                  {mineOnly
+                    ? "No launches from this wallet yet"
+                    : "Nothing listed yet — launch one first"}
+                </option>
               )}
-              {launches.map((item) => (
+              {visibleLaunches.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {shortAddress(item.address)} · {item.status}
+                  {item.symbol} — {item.name} ({shortAddress(item.address)})
                 </option>
               ))}
             </select>
