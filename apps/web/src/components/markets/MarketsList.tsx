@@ -207,7 +207,7 @@ export function MarketsList() {
 
               <div className="market-stats">
                 <div>
-                  <span className="eyebrow">MC (est.)</span>
+                  <span className="eyebrow">MC (circ.)</span>
                   <strong>
                     {formatEthCompact(item.stats?.marketCapEth ?? null)}
                   </strong>

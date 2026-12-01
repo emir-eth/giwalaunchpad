@@ -23,8 +23,8 @@ const STATUS_LABEL: Record<number, string> = {
 };
 
 /**
- * Ammora V4 sqrtPrice is Q64.64 raw-quote-per-raw-base
- * (see buildPortableCurve metadata.sqrtPriceUnits).
+ * Ammora V4 sqrtPrice is Q64.64 encoding of sqrt(rawQuote/rawBase)
+ * (see portableSqrtPriceFromHumanPrice / encodePrice).
  * Returns whole-quote per whole-base (ETH per token when quote is WETH).
  */
 export function priceEthFromSqrtPrice(
@@ -87,11 +87,20 @@ export async function readCurveStats(params: {
 
   const raisedEth = Number(formatEther(state.quoteReserve));
   const priceEth = priceEthFromSqrtPrice(state.sqrtPrice, decimals, 18);
+
+  // FDV (price × total supply) looks insane on Ammora config #1 (start ≈ 1 ETH/token).
+  // Launchpad MC = spot × tokens already out of the curve (circulating).
   let marketCapEth: number | null = null;
   if (priceEth !== null && supply > 0n) {
-    const supplyNum = Number(formatUnits(supply, decimals));
-    if (Number.isFinite(supplyNum) && supplyNum > 0) {
-      marketCapEth = priceEth * supplyNum;
+    const inCurve =
+      state.baseReserve > supply ? supply : state.baseReserve;
+    const circulating = supply - inCurve;
+    const circNum = Number(formatUnits(circulating, decimals));
+    if (Number.isFinite(circNum) && circNum > 0) {
+      marketCapEth = priceEth * circNum;
+    } else if (raisedEth > 0) {
+      // Brand-new curve: treat raised quote as the only real market size.
+      marketCapEth = raisedEth;
     }
   }
 
@@ -110,8 +119,11 @@ export async function readCurveStats(params: {
 
 export function formatEthCompact(value: number | null) {
   if (value === null || !Number.isFinite(value)) return "—";
-  if (value >= 1000) return `${value.toLocaleString(undefined, { maximumFractionDigits: 0 })} ETH`;
-  if (value >= 1) return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ETH`;
-  if (value >= 0.0001) return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} ETH`;
+  if (value >= 1000)
+    return `${value.toLocaleString(undefined, { maximumFractionDigits: 0 })} ETH`;
+  if (value >= 1)
+    return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ETH`;
+  if (value >= 0.0001)
+    return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} ETH`;
   return `${value.toExponential(2)} ETH`;
 }
