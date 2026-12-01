@@ -155,10 +155,49 @@ export function SwapForm() {
     };
   }, [publicClient, selected]);
 
+  // Auto-estimate when inputs change (debounced to spare public RPC).
   useEffect(() => {
-    setQuoteOut("");
     setError(null);
-  }, [selectedId, side, amount]);
+    setStatus(null);
+    if (!publicClient || !selected || !amount.trim()) {
+      setQuoteOut("");
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setQuoting(true);
+      try {
+        const buying = side === "buy";
+        const decimals = buying ? 18 : tokenDecimals;
+        const amountIn = parseUnits(amount || "0", decimals);
+        if (amountIn <= 0n) {
+          if (!cancelled) setQuoteOut("");
+          return;
+        }
+        const quote = await quoteLaunchSwap({
+          client: publicClient,
+          curve: selected.curveAddress,
+          buying,
+          amountIn,
+          slippageBps: 100,
+        });
+        if (cancelled) return;
+        const outDecimals = buying ? tokenDecimals : 18;
+        setQuoteOut(formatToken(quote.amountOut, outDecimals, 6));
+      } catch (e) {
+        if (cancelled) return;
+        setQuoteOut("");
+        const msg = e instanceof Error ? e.message : "Estimate failed";
+        if (!/429|rate limit/i.test(msg)) setError(msg);
+      } finally {
+        if (!cancelled) setQuoting(false);
+      }
+    }, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [publicClient, selected, side, amount, tokenDecimals]);
 
   async function refreshQuote() {
     if (!publicClient || !selected || !amount) return;
@@ -182,10 +221,10 @@ export function SwapForm() {
       setQuoteOut(formatToken(quote.amountOut, outDecimals, 6));
     } catch (e) {
       setQuoteOut("");
-      const msg = e instanceof Error ? e.message : "Quote failed";
+      const msg = e instanceof Error ? e.message : "Estimate failed";
       setError(
         /429|rate limit/i.test(msg)
-          ? "RPC rate limited — wait a few seconds and hit Refresh."
+          ? "RPC rate limited — wait a moment and hit Refresh."
           : msg,
       );
     } finally {
@@ -368,7 +407,7 @@ export function SwapForm() {
     <div className="stack">
       <PageHeader
         title="Swap"
-        subtitle="Buy with ETH or sell back to ETH on the Ammora V4 curve. Refresh updates the estimate; Swap sends the trade."
+        subtitle="Buy with ETH or sell for ETH. The estimate updates as you type."
       />
 
       <div className="swap-shell">
@@ -427,7 +466,7 @@ export function SwapForm() {
           <div className="swap-leg">
             <div className="swap-leg-head">
               <span>You receive</span>
-              <span className="faint">{quoting ? "Refreshing…" : "Est."}</span>
+              <span className="faint">{quoting ? "Updating…" : "Est."}</span>
             </div>
             <div className="swap-leg-row">
               <input
@@ -465,16 +504,10 @@ export function SwapForm() {
             <button
               className="btn btn-primary"
               type="button"
-              disabled={!ready || busy || quoting || !selected || !amount}
+              disabled={!ready || busy || !selected || !amount}
               onClick={runSwap}
             >
-              {!ready
-                ? "Connect wallet"
-                : busy
-                  ? "Confirm…"
-                  : side === "buy"
-                    ? `Swap for ${selected?.symbol || "token"}`
-                    : `Swap for ETH`}
+              {!ready ? "Connect wallet" : busy ? "Confirm…" : "Swap"}
             </button>
           </div>
 

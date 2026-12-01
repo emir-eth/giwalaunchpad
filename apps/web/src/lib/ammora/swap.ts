@@ -81,7 +81,7 @@ async function ensureAllowance(params: {
   });
   if (allowance >= params.amount) return;
 
-  params.onStatus?.("Approve in MetaMask…");
+  params.onStatus?.("Confirm in wallet…");
   const hash = await params.wallet.writeContract({
     account: params.account,
     chain: params.wallet.chain,
@@ -90,7 +90,6 @@ async function ensureAllowance(params: {
     functionName: "approve",
     args: [params.spender, maxUint256],
   });
-  params.onStatus?.("Waiting for approval…");
   await params.client.waitForTransactionReceipt({ hash });
 }
 
@@ -139,8 +138,8 @@ export async function executeLaunchSwap(params: {
   };
 
   if (params.buying) {
-    // Wrap ETH → WETH, then swap WETH for token on the curve.
-    params.onStatus?.("Wrap ETH…");
+    // Curve takes WETH; wrap ETH first (shown as a normal wallet confirm).
+    params.onStatus?.("Confirm in wallet…");
     const wrapHash = await params.wallet.sendTransaction({
       account: params.account,
       chain: params.wallet.chain,
@@ -158,7 +157,7 @@ export async function executeLaunchSwap(params: {
       token: WETH_ADDRESS,
       spender,
       amount: params.amountIn,
-      onStatus: params.onStatus,
+      onStatus: () => params.onStatus?.("Confirm in wallet…"),
     });
   } else {
     const spender = planned.approvalRequirement.spender;
@@ -169,11 +168,11 @@ export async function executeLaunchSwap(params: {
       token: planned.approvalRequirement.token,
       spender,
       amount: params.amountIn,
-      onStatus: params.onStatus,
+      onStatus: () => params.onStatus?.("Confirm in wallet…"),
     });
   }
 
-  params.onStatus?.("Confirm swap…");
+  params.onStatus?.("Confirm in wallet…");
   const swapHash = await params.wallet.sendTransaction({
     account: params.account,
     chain: params.wallet.chain,
@@ -184,7 +183,7 @@ export async function executeLaunchSwap(params: {
   await params.client.waitForTransactionReceipt({ hash: swapHash });
 
   if (!params.buying && quote.amountOut > 0n) {
-    params.onStatus?.("Unwrap WETH…");
+    params.onStatus?.("Confirm in wallet…");
     const unwrapHash = await params.wallet.writeContract({
       account: params.account,
       chain: params.wallet.chain,

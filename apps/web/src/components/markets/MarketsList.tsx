@@ -139,7 +139,7 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Giwa Launchpad tokens (tagged + your wallet’s launches). Ranked by raised ETH or market cap."
+        subtitle="Giwa Launchpad tokens. Raised and graduation come from the curve; price is ETH per token."
       />
 
       <div className="side-toggle market-sort">
@@ -207,24 +207,26 @@ export function MarketsList() {
 
               <div className="market-stats">
                 <div>
-                  <span className="eyebrow">MC (circ.)</span>
+                  <span className="eyebrow">Raised</span>
                   <strong>
-                    {formatEthCompact(item.stats?.marketCapEth ?? null)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="eyebrow">Price</span>
-                  <strong>
-                    {item.stats?.priceEth && item.stats.priceEth > 0
-                      ? `${(1 / item.stats.priceEth).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.symbol} / ETH`
+                    {item.stats
+                      ? `${Number(item.stats.quoteReserveEth).toLocaleString(undefined, { maximumFractionDigits: 4 })} ETH`
                       : "—"}
                   </strong>
                 </div>
                 <div>
-                  <span className="eyebrow">Raised</span>
+                  <span className="eyebrow">Goal</span>
                   <strong>
                     {item.stats
-                      ? `${Number(item.stats.quoteReserveEth).toLocaleString(undefined, { maximumFractionDigits: 4 })} / ${Number(item.stats.targetEth).toLocaleString(undefined, { maximumFractionDigits: 2 })} ETH`
+                      ? `${Number(item.stats.targetEth).toLocaleString(undefined, { maximumFractionDigits: 0 })} ETH`
+                      : "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="eyebrow">Spot</span>
+                  <strong>
+                    {item.stats?.priceEth != null && item.stats.priceEth > 0
+                      ? `${formatEthCompact(item.stats.priceEth)} / ${item.symbol}`
                       : "—"}
                   </strong>
                 </div>
@@ -233,7 +235,7 @@ export function MarketsList() {
               <div className="market-progress">
                 <div className="market-progress-head">
                   <span>Graduation</span>
-                  <strong>{pct.toFixed(1)}%</strong>
+                  <strong>{pct.toFixed(2)}%</strong>
                 </div>
                 <div className="market-progress-track">
                   <div
@@ -257,7 +259,7 @@ export function MarketsList() {
                   className="btn btn-primary"
                   style={{ padding: "10px 14px" }}
                 >
-                  Trade
+                  Swap
                 </Link>
               </div>
             </article>
