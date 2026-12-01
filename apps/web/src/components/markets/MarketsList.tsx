@@ -5,10 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useAccount, usePublicClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
 import {
-  formatEthCompact,
+  formatTokenPrice,
   readCurveStats,
   type CurveStats,
 } from "@/lib/ammora/curve";
+import { erc20Abi } from "viem";
 import {
   fetchLaunches,
   peekLaunchCache,
@@ -81,11 +82,20 @@ export function MarketsList() {
           if (cancelled) return item as Row;
           if (index > 0) await new Promise((r) => setTimeout(r, 180));
           try {
+            const decimals = Number(
+              await publicClient
+                .readContract({
+                  abi: erc20Abi,
+                  address: item.address,
+                  functionName: "decimals",
+                })
+                .catch(() => 18),
+            );
             const stats = await readCurveStats({
               client: publicClient,
               curve: item.curveAddress,
               token: item.address,
-              decimals: 18,
+              decimals,
             });
             const next = { ...item, stats } satisfies Row;
             if (!cancelled) {
@@ -188,11 +198,9 @@ export function MarketsList() {
             </div>
 
             <div className="market-price">
-              <span className="eyebrow">Price per {item.symbol}</span>
+              <span className="eyebrow">Price</span>
               <strong>
-                {item.stats?.priceEth != null && item.stats.priceEth > 0
-                  ? formatEthCompact(item.stats.priceEth)
-                  : "—"}
+                {formatTokenPrice(item.stats?.priceEth ?? null, item.symbol)}
               </strong>
             </div>
 

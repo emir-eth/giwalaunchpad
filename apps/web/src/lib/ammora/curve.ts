@@ -86,10 +86,9 @@ export async function readCurveStats(params: {
       : 0;
 
   const raisedEth = Number(formatEther(state.quoteReserve));
+  // Must use the token's real decimals (Config #1 is 9, not 18).
   const priceEth = priceEthFromSqrtPrice(state.sqrtPrice, decimals, 18);
 
-  // FDV (price × total supply) looks insane on Ammora config #1 (start ≈ 1 ETH/token).
-  // Launchpad MC = spot × tokens already out of the curve (circulating).
   let marketCapEth: number | null = null;
   if (priceEth !== null && supply > 0n) {
     const inCurve =
@@ -99,7 +98,6 @@ export async function readCurveStats(params: {
     if (Number.isFinite(circNum) && circNum > 0) {
       marketCapEth = priceEth * circNum;
     } else if (raisedEth > 0) {
-      // Brand-new curve: treat raised quote as the only real market size.
       marketCapEth = raisedEth;
     }
   }
@@ -126,4 +124,16 @@ export function formatEthCompact(value: number | null) {
   if (value >= 0.0001)
     return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} ETH`;
   return `${value.toExponential(2)} ETH`;
+}
+
+/** Launchpad-friendly: tokens you get for 1 ETH, or ETH per token if expensive. */
+export function formatTokenPrice(priceEth: number | null, symbol: string) {
+  if (priceEth === null || !Number.isFinite(priceEth) || priceEth <= 0) return "—";
+  const tokensPerEth = 1 / priceEth;
+  if (tokensPerEth >= 1) {
+    return `${tokensPerEth.toLocaleString(undefined, {
+      maximumFractionDigits: tokensPerEth >= 1000 ? 0 : 4,
+    })} ${symbol} / ETH`;
+  }
+  return `${formatEthCompact(priceEth)} per ${symbol}`;
 }
