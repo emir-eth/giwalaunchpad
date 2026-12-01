@@ -188,10 +188,10 @@ export function MarketsList() {
             </div>
 
             <div className="market-price">
-              <span className="eyebrow">Price</span>
+              <span className="eyebrow">Price per {item.symbol}</span>
               <strong>
                 {item.stats?.priceEth != null && item.stats.priceEth > 0
-                  ? `${formatEthCompact(item.stats.priceEth)} / ${item.symbol}`
+                  ? formatEthCompact(item.stats.priceEth)
                   : "—"}
               </strong>
             </div>
