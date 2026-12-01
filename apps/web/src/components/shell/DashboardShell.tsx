@@ -37,6 +37,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="ambient-noise" aria-hidden />
 
       <aside className="sidebar glass sidebar-glow">
+        <div className="sidebar-border" aria-hidden>
+          <span className="sidebar-border-spin" />
+          <span className="sidebar-border-glow" />
+        </div>
         <div className="brand-block">
           <Link href="/" className="brand-mark">
             <span className="brand-glyph" aria-hidden>
