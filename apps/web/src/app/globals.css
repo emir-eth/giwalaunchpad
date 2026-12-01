@@ -240,7 +240,13 @@ textarea {
   animation: sheen 7.5s ease-in-out infinite;
 }
 
-/* Sticky frame — SVG rim sits on the outer edge only */
+/* Same rim technique as nulls-com ConsoleShell: spinning color arc */
+@property --rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 .sidebar-shell {
   position: sticky;
   top: 18px;
@@ -249,53 +255,60 @@ textarea {
   height: calc(100vh - 36px);
   width: auto;
   border-radius: var(--radius);
+  padding: 2.5px;
   overflow: visible;
   isolation: isolate;
   z-index: 2;
 }
 
-.sidebar-frame {
+/* Sharp rim light on the outer edge — mostly transparent, one color pass */
+.sidebar-shell::before {
+  content: "";
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--rim-angle),
+    transparent 0deg,
+    transparent 200deg,
+    rgba(26, 143, 108, 0.28) 230deg,
+    #1a8f6c 255deg,
+    #34d399 275deg,
+    #e2c89a 295deg,
+    #f0a35e 315deg,
+    #0f5c45 340deg,
+    transparent 360deg
+  );
+  animation: rim-spin 6.5s linear infinite;
+  z-index: 0;
   pointer-events: none;
-  z-index: 4;
-  overflow: visible;
 }
 
-.sidebar-frame-base,
-.sidebar-frame-glow,
-.sidebar-frame-run {
-  fill: none;
+/* Soft outer glow following the same arc */
+.sidebar-shell::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: calc(var(--radius) + 12px);
+  background: conic-gradient(
+    from var(--rim-angle),
+    transparent 0deg,
+    transparent 210deg,
+    rgba(26, 143, 108, 0.18) 245deg,
+    rgba(226, 200, 154, 0.55) 285deg,
+    rgba(240, 163, 94, 0.7) 315deg,
+    rgba(15, 92, 69, 0.55) 340deg,
+    transparent 360deg
+  );
+  filter: blur(16px);
+  animation: rim-spin 6.5s linear infinite;
+  z-index: -1;
+  pointer-events: none;
 }
 
-/* Quiet base outline */
-.sidebar-frame-base {
-  stroke: rgba(15, 92, 69, 0.28);
-  stroke-width: 1.25;
-}
-
-/* Soft colored glow segments behind the dashes */
-.sidebar-frame-glow {
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 14 18 9 22 11 16;
-  opacity: 0.55;
-  animation: sidebar-dash-run 5s linear infinite;
-}
-
-/* Traveling dashed color line on the outer perimeter */
-.sidebar-frame-run {
-  stroke-width: 2.25;
-  stroke-linecap: round;
-  stroke-dasharray: 14 18 9 22 11 16;
-  animation: sidebar-dash-run 5s linear infinite;
-}
-
-@keyframes sidebar-dash-run {
+@keyframes rim-spin {
   to {
-    stroke-dashoffset: -100;
+    --rim-angle: 360deg;
   }
 }
 
@@ -310,11 +323,20 @@ textarea {
   gap: 28px;
   animation: rise-in 0.7s ease both;
   overflow: hidden;
-  border-radius: var(--radius);
+  border-radius: calc(var(--radius) - 2px);
 }
 
+/* Opaque enough to hide the conic fill — color only shows in the rim gap */
 .sidebar.glass {
-  border-color: rgba(255, 255, 255, 0.4);
+  background:
+    linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.78),
+      rgba(237, 243, 241, 0.94) 48%,
+      rgba(255, 255, 255, 0.82)
+    ),
+    #d7e2dd;
+  border-color: rgba(255, 255, 255, 0.55);
   box-shadow:
     var(--shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
@@ -615,8 +637,8 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-frame-glow,
-  .sidebar-frame-run,
+  .sidebar-shell::before,
+  .sidebar-shell::after,
   .boot-orbit,
   .boot-mark-shine,
   .boot-progress-fill,
