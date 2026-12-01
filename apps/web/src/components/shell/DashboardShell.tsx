@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { BootPreloader } from "./BootPreloader";
 import { BrandWordmark } from "./BrandWordmark";
 
 const WalletButton = dynamic(
@@ -31,10 +32,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
+      <BootPreloader />
       <div className="ambient" aria-hidden />
       <div className="ambient-noise" aria-hidden />
 
-      <aside className="sidebar glass">
+      <aside className="sidebar glass sidebar-glow">
         <div className="brand-block">
           <Link href="/" className="brand-mark">
             <span className="brand-glyph" aria-hidden>

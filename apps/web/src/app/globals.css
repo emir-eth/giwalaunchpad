@@ -240,6 +240,12 @@ textarea {
   animation: sheen 7.5s ease-in-out infinite;
 }
 
+@property --sidebar-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 .sidebar {
   position: sticky;
   top: 18px;
@@ -251,6 +257,257 @@ textarea {
   flex-direction: column;
   gap: 28px;
   animation: rise-in 0.7s ease both;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+/* Soft shifting border around the left menu */
+.sidebar-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--sidebar-angle),
+    rgba(15, 92, 69, 0.15),
+    rgba(47, 143, 111, 0.95),
+    rgba(111, 184, 173, 0.9),
+    rgba(226, 200, 154, 0.85),
+    rgba(26, 143, 108, 0.95),
+    rgba(15, 92, 69, 0.2),
+    rgba(47, 143, 111, 0.95)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  animation: sidebar-border-spin 5.5s linear infinite;
+}
+
+.sidebar-glow::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: calc(var(--radius) - 8px);
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    120% 80% at 0% 0%,
+    rgba(47, 143, 111, 0.12),
+    transparent 55%
+  );
+  opacity: 0.85;
+  animation: sidebar-glow-breathe 4.8s ease-in-out infinite;
+}
+
+.sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes sidebar-border-spin {
+  to {
+    --sidebar-angle: 360deg;
+  }
+}
+
+@keyframes sidebar-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.02);
+  }
+}
+
+/* Boot / logo intro */
+.boot-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(111, 184, 173, 0.45), transparent 45%),
+    radial-gradient(circle at 70% 80%, rgba(226, 200, 154, 0.35), transparent 42%),
+    linear-gradient(160deg, #c5d6cf 0%, #a8bfb6 48%, #8fada3 100%);
+  transition:
+    opacity 0.55s ease,
+    visibility 0.55s ease;
+}
+
+.boot-preloader.is-leaving {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boot-preloader-glow {
+  position: absolute;
+  width: min(520px, 70vw);
+  height: min(520px, 70vw);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.55),
+    rgba(47, 143, 111, 0.18),
+    transparent 70%
+  );
+  filter: blur(8px);
+  animation: boot-pulse 2.2s ease-in-out infinite;
+}
+
+.boot-preloader-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 36px 40px;
+  border-radius: 32px;
+  background: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: var(--shadow-lift);
+  backdrop-filter: blur(18px);
+  animation: boot-rise 0.7s ease both;
+}
+
+.boot-logo-ring {
+  position: absolute;
+  top: 28px;
+  width: 148px;
+  height: 148px;
+  border-radius: 36px;
+  background: conic-gradient(
+    from var(--sidebar-angle, 0deg),
+    rgba(15, 92, 69, 0.15),
+    rgba(47, 143, 111, 0.95),
+    rgba(226, 200, 154, 0.9),
+    rgba(111, 184, 173, 0.95),
+    rgba(15, 92, 69, 0.2)
+  );
+  animation: sidebar-border-spin 3.2s linear infinite;
+  opacity: 0.9;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  padding: 2px;
+}
+
+.boot-logo {
+  position: relative;
+  z-index: 1;
+  width: 112px;
+  height: 112px;
+  border-radius: 28px;
+  object-fit: cover;
+  box-shadow:
+    0 14px 30px rgba(15, 92, 69, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  animation: boot-logo-pop 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.boot-brand {
+  margin-top: 8px;
+  font-size: 1.7rem;
+}
+
+.boot-sub {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.boot-bar {
+  width: 140px;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(15, 92, 69, 0.12);
+  overflow: hidden;
+}
+
+.boot-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(47, 143, 111, 0.2),
+    rgba(47, 143, 111, 0.95),
+    rgba(226, 200, 154, 0.9)
+  );
+  animation: boot-bar-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes boot-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes boot-logo-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes boot-pulse {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
+@keyframes boot-bar-slide {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-glow::before,
+  .sidebar-glow::after,
+  .boot-logo-ring,
+  .boot-bar span,
+  .boot-preloader-glow {
+    animation: none !important;
+  }
 }
 
 .brand-block {
