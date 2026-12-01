@@ -36,114 +36,80 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="ambient" aria-hidden />
       <div className="ambient-noise" aria-hidden />
 
-      <aside className="sidebar glass">
-        <svg
-          className="sidebar-frame"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden
-        >
-          <defs>
-            <linearGradient id="sidebarFrameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#0f5c45" />
-              <stop offset="35%" stopColor="#1a8f6c" />
-              <stop offset="55%" stopColor="#6fb8ad" />
-              <stop offset="75%" stopColor="#e2c89a" />
-              <stop offset="100%" stopColor="#2f8f6f" />
-            </linearGradient>
-          </defs>
-          {/* Track */}
-          <rect
-            className="sidebar-frame-track"
-            x="1.2"
-            y="1.2"
-            width="97.6"
-            height="97.6"
-            rx="8"
-            ry="8"
-            pathLength="100"
-          />
-          {/* Animated fill stroke around the outer edge */}
-          <rect
-            className="sidebar-frame-run"
-            x="1.2"
-            y="1.2"
-            width="97.6"
-            height="97.6"
-            rx="8"
-            ry="8"
-            pathLength="100"
-          />
-        </svg>
-        <div className="brand-block">
-          <Link href="/" className="brand-mark">
-            <span className="brand-glyph" aria-hidden>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/giwalaunchpad-logo.png"
-                alt=""
-                width={112}
-                height={112}
-              />
-            </span>
-            <BrandWordmark className="brand" />
-          </Link>
-          <p className="brand-sub">
-            Built on Ammora · GIWA Sepolia
-          </p>
-        </div>
+      <div className="sidebar-shell">
+        {/* Soft outer neon bleed (like the handheld rim light) */}
+        <div className="sidebar-neon" aria-hidden />
+        <aside className="sidebar glass">
+          <div className="brand-block">
+            <Link href="/" className="brand-mark">
+              <span className="brand-glyph" aria-hidden>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/giwalaunchpad-logo.png"
+                  alt=""
+                  width={112}
+                  height={112}
+                />
+              </span>
+              <BrandWordmark className="brand" />
+            </Link>
+            <p className="brand-sub">
+              Built on Ammora · GIWA Sepolia
+            </p>
+          </div>
 
-        <nav className="nav-list">
-          {nav.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`nav-link ${active ? "active" : ""}`}
+          <nav className="nav-list">
+            {nav.map((item) => {
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`nav-link ${active ? "active" : ""}`}
+                >
+                  <span>{item.label}</span>
+                  <span className="nav-index">{item.index}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="sidebar-foot">
+            <div className="sidebar-chip">
+              <span>Network</span>
+              <strong>GIWA 91342</strong>
+            </div>
+            <div className="sidebar-chip">
+              <span>Status</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span className="live-dot" />
+                Live
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 14, paddingTop: 4 }}>
+              <a
+                href="https://ammora.org/"
+                target="_blank"
+                rel="noreferrer"
+                className="quiet-link"
               >
-                <span>{item.label}</span>
-                <span className="nav-index">{item.index}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-foot">
-          <div className="sidebar-chip">
-            <span>Network</span>
-            <strong>GIWA 91342</strong>
+                ammora.org
+              </a>
+              <a
+                href="https://docs.ammora.org/"
+                target="_blank"
+                rel="noreferrer"
+                className="quiet-link"
+              >
+                docs
+              </a>
+            </div>
           </div>
-          <div className="sidebar-chip">
-            <span>Status</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <span className="live-dot" />
-              Live
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: 14, paddingTop: 4 }}>
-            <a
-              href="https://ammora.org/"
-              target="_blank"
-              rel="noreferrer"
-              className="quiet-link"
-            >
-              ammora.org
-            </a>
-            <a
-              href="https://docs.ammora.org/"
-              target="_blank"
-              rel="noreferrer"
-              className="quiet-link"
-            >
-              docs
-            </a>
-          </div>
-        </div>
-      </aside>
+        </aside>
+      </div>
 
       <div className="main-column">
         <header className="topbar glass">
