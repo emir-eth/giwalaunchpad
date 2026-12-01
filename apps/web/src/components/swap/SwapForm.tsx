@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "next/navigation";
 import type { Address } from "viem";
 import { erc20Abi, formatEther, formatUnits, parseUnits } from "viem";
 import {
@@ -31,6 +32,8 @@ export function SwapForm() {
   const { address, isConnected, chainId } = useAccount();
   const publicClient = usePublicClient();
   const { data: walletClient } = useWalletClient();
+  const searchParams = useSearchParams();
+  const tokenFromQuery = searchParams.get("token")?.toLowerCase() ?? "";
 
   const [launches, setLaunches] = useState<LaunchItem[]>(() => peekLaunchCache());
   const [loadingMarkets, setLoadingMarkets] = useState(true);
@@ -96,11 +99,16 @@ export function SwapForm() {
         if (cancelled) return;
         setLaunches(result.items);
         if (result.items[0]) {
-          setSelectedId((prev) =>
-            prev && result.items.some((i) => i.id === prev)
-              ? prev
-              : result.items[0].id,
-          );
+          const fromQuery = tokenFromQuery
+            ? result.items.find(
+                (i) => i.address.toLowerCase() === tokenFromQuery,
+              )
+            : null;
+          setSelectedId((prev) => {
+            if (fromQuery) return fromQuery.id;
+            if (prev && result.items.some((i) => i.id === prev)) return prev;
+            return result.items[0].id;
+          });
         }
       } catch (e) {
         if (!cancelled) {
@@ -113,7 +121,7 @@ export function SwapForm() {
     return () => {
       cancelled = true;
     };
-  }, [publicClient]);
+  }, [publicClient, tokenFromQuery]);
 
   useEffect(() => {
     if (visibleLaunches.length === 0) {

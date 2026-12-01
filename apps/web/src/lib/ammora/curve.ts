@@ -1,5 +1,5 @@
 import type { Address, PublicClient } from "viem";
-import { erc20Abi, formatEther, formatUnits, parseEther } from "viem";
+import { erc20Abi, formatEther, formatUnits } from "viem";
 import { FEE_POLICY, LAUNCH_FACTORY } from "../addresses";
 
 export type CurveStats = {
@@ -7,6 +7,8 @@ export type CurveStats = {
   statusLabel: string;
   progressPct: number;
   quoteReserveEth: string;
+  /** Numeric ETH raised — used for Hot sort. */
+  raisedEth: number;
   targetEth: string;
   priceEth: number | null;
   marketCapEth: number | null;
@@ -20,15 +22,40 @@ const STATUS_LABEL: Record<number, string> = {
   3: "Graduated",
 };
 
+/**
+ * Ammora V4 sqrtPrice is Q64.64 raw-quote-per-raw-base
+ * (see buildPortableCurve metadata.sqrtPriceUnits).
+ * Returns whole-quote per whole-base (ETH per token when quote is WETH).
+ */
+export function priceEthFromSqrtPrice(
+  sqrtPrice: bigint,
+  baseDecimals = 18,
+  quoteDecimals = 18,
+): number | null {
+  if (sqrtPrice <= 0n) return null;
+  try {
+    // price * 1e18 = sqrt^2 * 10^(18 + baseDec - quoteDec) / 2^128
+    const scale = 18n;
+    const exp = scale + BigInt(baseDecimals) - BigInt(quoteDecimals);
+    if (exp < 0n) return null;
+    const num = sqrtPrice * sqrtPrice * 10n ** exp;
+    const den = 1n << 128n;
+    const scaled = num / den;
+    const price = Number(scaled) / 1e18;
+    if (!Number.isFinite(price) || price <= 0) return null;
+    return price;
+  } catch {
+    return null;
+  }
+}
+
 export async function readCurveStats(params: {
   client: PublicClient;
   curve: Address;
   token: Address;
   decimals: number;
-  /** Extra RPC-heavy price/MC quote. Off by default to avoid 429s. */
-  withPrice?: boolean;
 }): Promise<CurveStats> {
-  const { client, curve, token, decimals, withPrice = false } = params;
+  const { client, curve, token, decimals } = params;
   const { AmmoraV4LaunchCurveClient } = await import("@ammora-protocol/sdk");
   const sdk = new AmmoraV4LaunchCurveClient(client, curve, {
     launchFactory: LAUNCH_FACTORY,
@@ -36,9 +63,16 @@ export async function readCurveStats(params: {
   });
 
   const blockNumber = await client.getBlockNumber();
-  const [state, progress] = await Promise.all([
+  const [state, progress, supply] = await Promise.all([
     sdk.getStateAtBlock(blockNumber),
     sdk.getMigrationProgressAtBlock(blockNumber).catch(() => null),
+    client
+      .readContract({
+        abi: erc20Abi,
+        address: token,
+        functionName: "totalSupply",
+      })
+      .catch(() => 0n),
   ]);
 
   const progressPct = progress
@@ -51,32 +85,13 @@ export async function readCurveStats(params: {
         )
       : 0;
 
-  let priceEth: number | null = null;
+  const raisedEth = Number(formatEther(state.quoteReserve));
+  const priceEth = priceEthFromSqrtPrice(state.sqrtPrice, decimals, 18);
   let marketCapEth: number | null = null;
-
-  if (withPrice && state.status === 1) {
-    try {
-      const supply = await client
-        .readContract({
-          abi: erc20Abi,
-          address: token,
-          functionName: "totalSupply",
-        })
-        .catch(() => 0n);
-      const sampleIn = parseEther("0.01");
-      const quote = await sdk.quoteExactInputAtBlock(sampleIn, false, blockNumber);
-      if (quote.amountOut > 0n) {
-        const tokensOut = Number(formatUnits(quote.amountOut, decimals));
-        if (tokensOut > 0) {
-          priceEth = 0.01 / tokensOut;
-          const supplyNum = Number(formatUnits(supply, decimals));
-          if (Number.isFinite(supplyNum) && supplyNum > 0) {
-            marketCapEth = priceEth * supplyNum;
-          }
-        }
-      }
-    } catch {
-      // leave empty on rate-limit / quote fail
+  if (priceEth !== null && supply > 0n) {
+    const supplyNum = Number(formatUnits(supply, decimals));
+    if (Number.isFinite(supplyNum) && supplyNum > 0) {
+      marketCapEth = priceEth * supplyNum;
     }
   }
 
@@ -85,6 +100,7 @@ export async function readCurveStats(params: {
     statusLabel: STATUS_LABEL[state.status] ?? `Status ${state.status}`,
     progressPct,
     quoteReserveEth: formatEther(state.quoteReserve),
+    raisedEth: Number.isFinite(raisedEth) ? raisedEth : 0,
     targetEth: formatEther(state.migrationQuoteThreshold),
     priceEth,
     marketCapEth,
