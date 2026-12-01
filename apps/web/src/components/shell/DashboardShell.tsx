@@ -37,8 +37,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="ambient-noise" aria-hidden />
 
       <div className="sidebar-shell">
-        {/* Soft outer neon bleed (like the handheld rim light) */}
-        <div className="sidebar-neon" aria-hidden />
+        <div className="sidebar-neon-glow" aria-hidden />
         <aside className="sidebar glass">
           <div className="brand-block">
             <Link href="/" className="brand-mark">
@@ -109,6 +108,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </aside>
+        <div className="sidebar-neon" aria-hidden />
       </div>
 
       <div className="main-column">
