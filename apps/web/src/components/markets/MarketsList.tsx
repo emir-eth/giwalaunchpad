@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { usePublicClient } from "wagmi";
+import { useAccount, usePublicClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
 import {
   formatEthCompact,
@@ -59,6 +59,7 @@ function sortRows(rows: Row[], sort: SortKey): Row[] {
 }
 
 export function MarketsList() {
+  const { address } = useAccount();
   const publicClient = usePublicClient();
   const [rows, setRows] = useState<Row[]>(() => peekLaunchCache());
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +77,8 @@ export function MarketsList() {
         const result = await fetchLaunches({
           client: publicClient,
           fromApp: true,
+          // Pre-tag launches (empty metadata) still show for the creator.
+          includeCreator: address,
         });
         if (cancelled) return;
         setRows(result.items);
@@ -128,7 +131,7 @@ export function MarketsList() {
     return () => {
       cancelled = true;
     };
-  }, [publicClient]);
+  }, [publicClient, address]);
 
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort]);
 
@@ -136,7 +139,7 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Tokens launched through Giwa Launchpad. Ranked by raised ETH or market cap."
+        subtitle="Giwa Launchpad tokens (tagged + your wallet’s launches). Ranked by raised ETH or market cap."
       />
 
       <div className="side-toggle market-sort">
@@ -177,11 +180,11 @@ export function MarketsList() {
       {!loading && !error && rows.length === 0 && (
         <GlassPanel className="p-6">
           <p className="status">
-            No Giwa Launchpad launches yet.{" "}
+            No launches yet. Connect the wallet that launched, or{" "}
             <Link href="/launch" className="quiet-link">
-              Launch one
-            </Link>{" "}
-            — older untagged factory tokens won’t show here.
+              launch a new token
+            </Link>
+            .
           </p>
         </GlassPanel>
       )}

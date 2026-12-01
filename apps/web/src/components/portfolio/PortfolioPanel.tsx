@@ -10,7 +10,11 @@ import {
   getClaimable,
   getFeeVault,
 } from "@/lib/ammora/fees";
-import { fetchLaunches, type LaunchItem } from "@/lib/ammora/launches";
+import {
+  fetchLaunches,
+  rememberAppTokens,
+  type LaunchItem,
+} from "@/lib/ammora/launches";
 import { GIWA_CHAIN_ID } from "@/lib/chain";
 import { explorerAddress, formatToken, shortAddress } from "@/lib/format";
 
@@ -36,6 +40,7 @@ export function PortfolioPanel() {
       const mine = all.items.filter(
         (item) => item.creatorAddress.toLowerCase() === address.toLowerCase(),
       );
+      rememberAppTokens(mine.map((item) => item.address));
       setLaunches(mine);
       setPartnerLaunches(
         all.items.filter(

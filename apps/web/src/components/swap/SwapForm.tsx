@@ -98,6 +98,7 @@ export function SwapForm() {
         const result = await fetchLaunches({
           client: publicClient,
           fromApp: true,
+          includeCreator: address,
         });
         if (cancelled) return;
         setLaunches(result.items);
@@ -124,7 +125,7 @@ export function SwapForm() {
     return () => {
       cancelled = true;
     };
-  }, [publicClient, tokenFromQuery]);
+  }, [publicClient, tokenFromQuery, address]);
 
   useEffect(() => {
     if (visibleLaunches.length === 0) {

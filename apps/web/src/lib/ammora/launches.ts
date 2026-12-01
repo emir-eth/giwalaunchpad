@@ -78,6 +78,34 @@ function isAppLaunch(metadataURI: string | null | undefined) {
   return (metadataURI ?? "").trim() === APP_METADATA_URI;
 }
 
+const REGISTRY_KEY = "giwa-launchpad:app-token-registry";
+
+/** Remember a token launched / owned via this app (covers pre-tag launches). */
+export function rememberAppTokens(addresses: Address[]) {
+  if (typeof window === "undefined" || addresses.length === 0) return;
+  try {
+    const prev = new Set(readAppTokenRegistry());
+    for (const a of addresses) prev.add(a.toLowerCase());
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify([...prev]));
+  } catch {
+    // ignore
+  }
+}
+
+export function readAppTokenRegistry(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.map((x) => String(x).toLowerCase())
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 async function enrichMeta(
   client: PublicClient,
   items: Omit<LaunchItem, "name" | "symbol">[],
@@ -191,40 +219,67 @@ async function fetchFromChain(
   return items.reverse();
 }
 
-/** Chain-first. Pass `fromApp: true` to keep only Giwa Launchpad launches. */
+/**
+ * Chain-first for app markets (metadataURI lives in LaunchCreated logs).
+ * `fromApp` keeps: tagged launches, local registry, and optionally `includeCreator`.
+ */
 export async function fetchLaunches(params: {
   client: PublicClient;
   creator?: Address;
-  /** Only tokens tagged with APP_METADATA_URI at create time. */
+  /** Giwa Launchpad markets / swap list. */
   fromApp?: boolean;
+  /** Also keep this wallet’s launches (legacy untagged tokens). */
+  includeCreator?: Address;
 }): Promise<{ items: LaunchItem[]; source: "api" | "chain" }> {
-  const { client, creator, fromApp = false } = params;
+  const { client, creator, fromApp = false, includeCreator } = params;
 
   const chainPromise = fetchFromChain(client, creator);
   const apiPromise = fetchFromApi(creator).catch(() => null);
 
-  const apiRace = await Promise.race([
-    apiPromise,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), API_TIMEOUT_MS)),
-  ]);
-
   let raw: Omit<LaunchItem, "name" | "symbol">[];
   let source: "api" | "chain";
 
-  if (apiRace && apiRace.length > 0) {
-    raw = apiRace;
-    source = "api";
-  } else {
+  // App lists need on-chain metadataURI; Data API often omits / blanks it.
+  if (fromApp) {
     raw = await chainPromise;
     source = "chain";
+  } else {
+    const apiRace = await Promise.race([
+      apiPromise,
+      new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), API_TIMEOUT_MS),
+      ),
+    ]);
+    if (apiRace && apiRace.length > 0) {
+      raw = apiRace;
+      source = "api";
+    } else {
+      raw = await chainPromise;
+      source = "chain";
+    }
   }
 
   if (fromApp) {
-    raw = raw.filter((item) => isAppLaunch(item.metadataURI));
+    const registry = new Set(readAppTokenRegistry());
+    const creatorLc = includeCreator?.toLowerCase();
+    raw = raw.filter((item) => {
+      if (isAppLaunch(item.metadataURI)) return true;
+      if (registry.has(item.address.toLowerCase())) return true;
+      if (
+        creatorLc &&
+        item.creatorAddress.toLowerCase() === creatorLc
+      ) {
+        return true;
+      }
+      return false;
+    });
   }
 
   const items = await enrichMeta(client, raw);
-  if (!creator && fromApp) writeCache(items);
+  if (fromApp) {
+    rememberAppTokens(items.map((i) => i.address));
+    if (!creator) writeCache(items);
+  }
   return { items, source };
 }
 

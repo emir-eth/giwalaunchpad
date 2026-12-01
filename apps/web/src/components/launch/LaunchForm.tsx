@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
 import { APP_METADATA_URI } from "@/lib/addresses";
+import { rememberAppTokens } from "@/lib/ammora/launches";
 import { sendLaunch, loadConfig, launchContracts } from "@/lib/ammora/launch";
+import type { Address } from "viem";
 import {
   explorerAddress,
   explorerTx,
@@ -88,6 +90,7 @@ export function LaunchForm() {
         metadataURI: APP_METADATA_URI,
         configId: CONFIG_ID,
       });
+      rememberAppTokens([created.token as Address]);
       setResult({
         hash,
         token: created.token,
