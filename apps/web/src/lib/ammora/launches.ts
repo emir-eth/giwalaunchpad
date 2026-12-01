@@ -1,6 +1,6 @@
 import type { Address, Hex, PublicClient } from "viem";
 import { erc20Abi } from "viem";
-import { LAUNCH_FACTORY } from "../addresses";
+import { APP_METADATA_URI, LAUNCH_FACTORY } from "../addresses";
 import { GIWA_CHAIN_ID } from "../chain";
 import { createDataClient } from "./data";
 
@@ -14,6 +14,7 @@ export type LaunchItem = {
   status: "ACTIVE" | "PENDING" | "UNKNOWN";
   createdTxHash: Hex;
   source: "api" | "chain";
+  metadataURI: string;
   name: string;
   symbol: string;
 };
@@ -32,7 +33,7 @@ const launchCreatedEvent = {
   ],
 } as const;
 
-const CACHE_KEY = "giwa-launchpad:launches-v2";
+const CACHE_KEY = "giwa-launchpad:launches-v3";
 const API_TIMEOUT_MS = 2_000;
 const LOG_CHUNK = 8_000n;
 const LOG_LOOKBACK = 16_000n;
@@ -73,11 +74,14 @@ function writeCache(items: LaunchItem[]) {
   }
 }
 
+function isAppLaunch(metadataURI: string | null | undefined) {
+  return (metadataURI ?? "").trim() === APP_METADATA_URI;
+}
+
 async function enrichMeta(
   client: PublicClient,
   items: Omit<LaunchItem, "name" | "symbol">[],
 ): Promise<LaunchItem[]> {
-  // Sequential-ish batches to avoid public RPC 429s
   const out: LaunchItem[] = [];
   for (let i = 0; i < items.length; i += 3) {
     const chunk = items.slice(i, i + 3);
@@ -136,6 +140,7 @@ async function fetchFromApi(
     status: item.status === "PENDING" ? "PENDING" : "ACTIVE",
     createdTxHash: item.createdTxHash,
     source: "api" as const,
+    metadataURI: item.metadataUri ?? "",
   }));
 }
 
@@ -175,6 +180,7 @@ async function fetchFromChain(
         status: "ACTIVE",
         createdTxHash: txHash,
         source: "chain",
+        metadataURI: log.args.metadataURI ?? "",
       });
     }
 
@@ -185,12 +191,14 @@ async function fetchFromChain(
   return items.reverse();
 }
 
-/** Chain-first (fast). Data API only if it answers in ~2s. */
+/** Chain-first. Pass `fromApp: true` to keep only Giwa Launchpad launches. */
 export async function fetchLaunches(params: {
   client: PublicClient;
   creator?: Address;
+  /** Only tokens tagged with APP_METADATA_URI at create time. */
+  fromApp?: boolean;
 }): Promise<{ items: LaunchItem[]; source: "api" | "chain" }> {
-  const { client, creator } = params;
+  const { client, creator, fromApp = false } = params;
 
   const chainPromise = fetchFromChain(client, creator);
   const apiPromise = fetchFromApi(creator).catch(() => null);
@@ -211,8 +219,12 @@ export async function fetchLaunches(params: {
     source = "chain";
   }
 
+  if (fromApp) {
+    raw = raw.filter((item) => isAppLaunch(item.metadataURI));
+  }
+
   const items = await enrichMeta(client, raw);
-  if (!creator) writeCache(items);
+  if (!creator && fromApp) writeCache(items);
   return { items, source };
 }
 

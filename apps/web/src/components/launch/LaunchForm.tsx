@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
+import { APP_METADATA_URI } from "@/lib/addresses";
 import { sendLaunch, loadConfig, launchContracts } from "@/lib/ammora/launch";
 import {
   explorerAddress,
@@ -84,7 +85,7 @@ export function LaunchForm() {
         account: address,
         name: name.trim(),
         symbol: symbol.trim(),
-        metadataURI: "",
+        metadataURI: APP_METADATA_URI,
         configId: CONFIG_ID,
       });
       setResult({

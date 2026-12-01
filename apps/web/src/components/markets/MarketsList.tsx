@@ -39,6 +39,7 @@ async function mapPool<T, R>(
 }
 
 function sortRows(rows: Row[], sort: SortKey): Row[] {
+  if (sort === "new") return rows;
   const copy = [...rows];
   copy.sort((a, b) => {
     if (sort === "mc") {
@@ -46,18 +47,14 @@ function sortRows(rows: Row[], sort: SortKey): Row[] {
       const bm = b.stats?.marketCapEth ?? -1;
       if (bm !== am) return bm - am;
     }
-    if (sort === "hot" || sort === "mc") {
-      const ar = a.stats?.raisedEth ?? -1;
-      const br = b.stats?.raisedEth ?? -1;
-      if (br !== ar) return br - ar;
-      const ap = a.stats?.progressPct ?? -1;
-      const bp = b.stats?.progressPct ?? -1;
-      if (bp !== ap) return bp - ap;
-    }
-    // newest first (id / address fallback — API/chain order is already newest-ish)
+    const ar = a.stats?.raisedEth ?? -1;
+    const br = b.stats?.raisedEth ?? -1;
+    if (br !== ar) return br - ar;
+    const ap = a.stats?.progressPct ?? -1;
+    const bp = b.stats?.progressPct ?? -1;
+    if (bp !== ap) return bp - ap;
     return 0;
   });
-  if (sort === "new") return rows;
   return copy;
 }
 
@@ -76,13 +73,16 @@ export function MarketsList() {
       setLoading(true);
       setError(null);
       try {
-        const result = await fetchLaunches({ client: publicClient });
+        const result = await fetchLaunches({
+          client: publicClient,
+          fromApp: true,
+        });
         if (cancelled) return;
         setRows(result.items);
         setLoading(false);
-        setEnriching(true);
+        if (result.items.length === 0) return;
 
-        // Gentle concurrency — MC comes from sqrtPrice (no extra quote calls).
+        setEnriching(true);
         await mapPool(result.items, 2, async (item, index) => {
           if (cancelled) return item as Row;
           if (index > 0) await new Promise((r) => setTimeout(r, 180));
@@ -95,18 +95,17 @@ export function MarketsList() {
             });
             const next = { ...item, stats } satisfies Row;
             if (!cancelled) {
-              setRows((prev) => {
-                const merged = prev.map((row) =>
-                  row.id === item.id ? next : row,
-                );
-                // Keep list identity stable; sort is applied in render.
-                const exists = merged.some((row) => row.id === item.id);
-                return exists ? merged : [...merged, next];
-              });
+              setRows((prev) =>
+                prev.map((row) => (row.id === item.id ? next : row)),
+              );
             }
             return next;
           } catch {
-            const next = { ...item, stats: null, statsError: true } satisfies Row;
+            const next = {
+              ...item,
+              stats: null,
+              statsError: true,
+            } satisfies Row;
             if (!cancelled) {
               setRows((prev) =>
                 prev.map((row) => (row.id === item.id ? next : row)),
@@ -137,7 +136,7 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Ranked by activity (ETH raised) or market cap. MC is estimated from the curve spot price."
+        subtitle="Tokens launched through Giwa Launchpad. Ranked by raised ETH or market cap."
       />
 
       <div className="side-toggle market-sort">
@@ -169,9 +168,7 @@ export function MarketsList() {
           <p className="status">Loading markets…</p>
         </GlassPanel>
       )}
-      {enriching && (
-        <p className="status">Updating MC &amp; progress…</p>
-      )}
+      {enriching && <p className="status">Updating MC &amp; progress…</p>}
       {error && (
         <GlassPanel className="p-6">
           <p className="status error">{error}</p>
@@ -179,7 +176,13 @@ export function MarketsList() {
       )}
       {!loading && !error && rows.length === 0 && (
         <GlassPanel className="p-6">
-          <p className="status">No recent launches on-chain yet.</p>
+          <p className="status">
+            No Giwa Launchpad launches yet.{" "}
+            <Link href="/launch" className="quiet-link">
+              Launch one
+            </Link>{" "}
+            — older untagged factory tokens won’t show here.
+          </p>
         </GlassPanel>
       )}
 

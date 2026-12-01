@@ -95,7 +95,10 @@ export function SwapForm() {
     (async () => {
       setLoadingMarkets(true);
       try {
-        const result = await fetchLaunches({ client: publicClient });
+        const result = await fetchLaunches({
+          client: publicClient,
+          fromApp: true,
+        });
         if (cancelled) return;
         setLaunches(result.items);
         if (result.items[0]) {

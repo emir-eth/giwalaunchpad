@@ -21,3 +21,9 @@ export const WETH_ADDRESS =
   "0x4200000000000000000000000000000000000006" as Address;
 export const FEE_POLICY =
   "0x17B44C14F640fD429740FA3220f47a567c62725C" as Address;
+
+/**
+ * Written into LaunchCreated.metadataURI so Markets can list only
+ * tokens created through Giwa Launchpad (shared Ammora factory).
+ */
+export const APP_METADATA_URI = "giwa-launchpad:v1";
