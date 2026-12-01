@@ -257,57 +257,50 @@ textarea {
 
 .sidebar.glass {
   overflow: hidden;
-  border-color: rgba(47, 143, 111, 0.25);
-  box-shadow:
-    var(--shadow),
-    0 0 0 1px rgba(255, 255, 255, 0.35) inset,
-    0 0 36px rgba(47, 143, 111, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
 }
 
-.sidebar > *:not(.sidebar-border) {
+.sidebar > *:not(.sidebar-frame) {
   position: relative;
   z-index: 2;
 }
 
-/* Rotating trail border — solid colors, ~3px ring, impossible to miss */
-.sidebar-border {
+/* Outer-edge stroke only — draws / dashes around the frame */
+.sidebar-frame {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  z-index: 3;
-  overflow: hidden;
+  z-index: 4;
+  overflow: visible;
 }
 
-.sidebar-border-spin {
-  position: absolute;
-  inset: -55%;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0%,
-    transparent 34%,
-    #0f5c45 42%,
-    #1a8f6c 48%,
-    #6fb8ad 54%,
-    #e2c89a 60%,
-    #2f8f6f 66%,
-    transparent 74%,
-    transparent 100%
-  );
-  filter: saturate(1.25);
-  animation: sidebar-spin 2.4s linear infinite;
+.sidebar-frame-track,
+.sidebar-frame-run {
+  fill: none;
+  vector-effect: non-scaling-stroke;
 }
 
-.sidebar-border-glow {
-  position: absolute;
-  inset: 2.5px;
-  border-radius: calc(var(--radius) - 2px);
-  background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.2) 45%, rgba(255, 255, 255, 0.34)),
-    linear-gradient(20deg, rgba(111, 184, 173, 0.08), transparent 40%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+.sidebar-frame-track {
+  stroke: rgba(15, 92, 69, 0.18);
+  stroke-width: 2.5;
+}
+
+.sidebar-frame-run {
+  stroke: url(#sidebarFrameGrad);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 28 72;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 6px rgba(47, 143, 111, 0.55));
+  animation: sidebar-frame-dash 2.8s linear infinite;
+}
+
+@keyframes sidebar-frame-dash {
+  to {
+    stroke-dashoffset: -100;
+  }
 }
 
 @keyframes sidebar-spin {
@@ -611,7 +604,7 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-border-spin,
+  .sidebar-frame-run,
   .boot-orbit,
   .boot-mark-shine,
   .boot-progress-fill,

@@ -36,11 +36,45 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="ambient" aria-hidden />
       <div className="ambient-noise" aria-hidden />
 
-      <aside className="sidebar glass sidebar-glow">
-        <div className="sidebar-border" aria-hidden>
-          <span className="sidebar-border-spin" />
-          <span className="sidebar-border-glow" />
-        </div>
+      <aside className="sidebar glass">
+        <svg
+          className="sidebar-frame"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <defs>
+            <linearGradient id="sidebarFrameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#0f5c45" />
+              <stop offset="35%" stopColor="#1a8f6c" />
+              <stop offset="55%" stopColor="#6fb8ad" />
+              <stop offset="75%" stopColor="#e2c89a" />
+              <stop offset="100%" stopColor="#2f8f6f" />
+            </linearGradient>
+          </defs>
+          {/* Track */}
+          <rect
+            className="sidebar-frame-track"
+            x="1.2"
+            y="1.2"
+            width="97.6"
+            height="97.6"
+            rx="8"
+            ry="8"
+            pathLength="100"
+          />
+          {/* Animated fill stroke around the outer edge */}
+          <rect
+            className="sidebar-frame-run"
+            x="1.2"
+            y="1.2"
+            width="97.6"
+            height="97.6"
+            rx="8"
+            ry="8"
+            pathLength="100"
+          />
+        </svg>
         <div className="brand-block">
           <Link href="/" className="brand-mark">
             <span className="brand-glyph" aria-hidden>
