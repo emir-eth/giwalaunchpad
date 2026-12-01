@@ -35,7 +35,7 @@ const launchCreatedEvent = {
 const CACHE_KEY = "giwa-launchpad:launches-v2";
 const API_TIMEOUT_MS = 2_000;
 const LOG_CHUNK = 8_000n;
-const LOG_LOOKBACK = 24_000n;
+const LOG_LOOKBACK = 16_000n;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -77,31 +77,41 @@ async function enrichMeta(
   client: PublicClient,
   items: Omit<LaunchItem, "name" | "symbol">[],
 ): Promise<LaunchItem[]> {
-  return Promise.all(
-    items.map(async (item) => {
-      const [name, symbol] = await Promise.all([
-        client
-          .readContract({
-            abi: erc20Abi,
-            address: item.address,
-            functionName: "name",
-          })
-          .catch(() => "Unknown"),
-        client
-          .readContract({
-            abi: erc20Abi,
-            address: item.address,
-            functionName: "symbol",
-          })
-          .catch(() => "???"),
-      ]);
-      return {
-        ...item,
-        name: String(name),
-        symbol: String(symbol),
-      };
-    }),
-  );
+  // Sequential-ish batches to avoid public RPC 429s
+  const out: LaunchItem[] = [];
+  for (let i = 0; i < items.length; i += 3) {
+    const chunk = items.slice(i, i + 3);
+    const enriched = await Promise.all(
+      chunk.map(async (item) => {
+        const [name, symbol] = await Promise.all([
+          client
+            .readContract({
+              abi: erc20Abi,
+              address: item.address,
+              functionName: "name",
+            })
+            .catch(() => "Unknown"),
+          client
+            .readContract({
+              abi: erc20Abi,
+              address: item.address,
+              functionName: "symbol",
+            })
+            .catch(() => "???"),
+        ]);
+        return {
+          ...item,
+          name: String(name),
+          symbol: String(symbol),
+        };
+      }),
+    );
+    out.push(...enriched);
+    if (i + 3 < items.length) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return out;
 }
 
 async function fetchFromApi(

@@ -25,8 +25,10 @@ export async function readCurveStats(params: {
   curve: Address;
   token: Address;
   decimals: number;
+  /** Extra RPC-heavy price/MC quote. Off by default to avoid 429s. */
+  withPrice?: boolean;
 }): Promise<CurveStats> {
-  const { client, curve, token, decimals } = params;
+  const { client, curve, token, decimals, withPrice = false } = params;
   const { AmmoraV4LaunchCurveClient } = await import("@ammora-protocol/sdk");
   const sdk = new AmmoraV4LaunchCurveClient(client, curve, {
     launchFactory: LAUNCH_FACTORY,
@@ -34,16 +36,9 @@ export async function readCurveStats(params: {
   });
 
   const blockNumber = await client.getBlockNumber();
-  const [state, progress, supply] = await Promise.all([
+  const [state, progress] = await Promise.all([
     sdk.getStateAtBlock(blockNumber),
     sdk.getMigrationProgressAtBlock(blockNumber).catch(() => null),
-    client
-      .readContract({
-        abi: erc20Abi,
-        address: token,
-        functionName: "totalSupply",
-      })
-      .catch(() => 0n),
   ]);
 
   const progressPct = progress
@@ -59,8 +54,15 @@ export async function readCurveStats(params: {
   let priceEth: number | null = null;
   let marketCapEth: number | null = null;
 
-  if (state.status === 1) {
+  if (withPrice && state.status === 1) {
     try {
+      const supply = await client
+        .readContract({
+          abi: erc20Abi,
+          address: token,
+          functionName: "totalSupply",
+        })
+        .catch(() => 0n);
       const sampleIn = parseEther("0.01");
       const quote = await sdk.quoteExactInputAtBlock(sampleIn, false, blockNumber);
       if (quote.amountOut > 0n) {
@@ -74,7 +76,7 @@ export async function readCurveStats(params: {
         }
       }
     } catch {
-      // curve may reject tiny quotes; leave price empty
+      // leave empty on rate-limit / quote fail
     }
   }
 
