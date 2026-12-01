@@ -126,14 +126,17 @@ export function formatEthCompact(value: number | null) {
   return `${value.toExponential(2)} ETH`;
 }
 
-/** Launchpad-friendly: tokens you get for 1 ETH, or ETH per token if expensive. */
-export function formatTokenPrice(priceEth: number | null, symbol: string) {
+/** ETH price for one token (spot). */
+export function formatTokenPrice(priceEth: number | null, _symbol?: string) {
   if (priceEth === null || !Number.isFinite(priceEth) || priceEth <= 0) return "—";
-  const tokensPerEth = 1 / priceEth;
-  if (tokensPerEth >= 1) {
-    return `${tokensPerEth.toLocaleString(undefined, {
-      maximumFractionDigits: tokensPerEth >= 1000 ? 0 : 4,
-    })} ${symbol} / ETH`;
+  // Keep tiny bonding-curve prices readable without float junk.
+  if (priceEth >= 1) {
+    return `${priceEth.toLocaleString(undefined, { maximumFractionDigits: 4 })} ETH`;
   }
-  return `${formatEthCompact(priceEth)} per ${symbol}`;
+  if (priceEth >= 0.0001) {
+    return `${priceEth.toLocaleString(undefined, { maximumFractionDigits: 8 })} ETH`;
+  }
+  // e.g. 1e-9 → "0.000000001 ETH"
+  const fixed = priceEth.toFixed(12).replace(/\.?0+$/, "");
+  return `${fixed} ETH`;
 }

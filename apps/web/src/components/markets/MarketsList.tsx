@@ -140,7 +140,7 @@ export function MarketsList() {
     <div className="stack">
       <PageHeader
         title="Markets"
-        subtitle="Giwa Launchpad tokens — spot price in ETH per token."
+        subtitle="Giwa Launchpad tokens — price in ETH."
       />
 
       <div className="side-toggle market-sort">
@@ -198,9 +198,9 @@ export function MarketsList() {
             </div>
 
             <div className="market-price">
-              <span className="eyebrow">Price</span>
+              <span className="eyebrow">Price ({item.symbol})</span>
               <strong>
-                {formatTokenPrice(item.stats?.priceEth ?? null, item.symbol)}
+                {formatTokenPrice(item.stats?.priceEth ?? null)}
               </strong>
             </div>
 
