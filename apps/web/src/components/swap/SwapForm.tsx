@@ -7,6 +7,7 @@ import {
   useAccount,
   useBalance,
   usePublicClient,
+  useReadContract,
   useWalletClient,
 } from "wagmi";
 import type { AmmoraSwapModel } from "@ammora-protocol/sdk";
@@ -23,9 +24,7 @@ import { explorerTx, formatToken, shortAddress } from "@/lib/format";
 
 type Side = "buy" | "sell";
 
-function swapModelFor(_launch: LaunchItem): AmmoraSwapModel {
-  return "dbc";
-}
+const SWAP_MODEL: AmmoraSwapModel = "dbc";
 
 export function SwapForm() {
   const { address, isConnected, chainId } = useAccount();
@@ -62,9 +61,11 @@ export function SwapForm() {
     address,
     query: { enabled: !!address },
   });
-  const { data: tokenBalance } = useBalance({
-    address,
-    token: selected?.address,
+  const { data: tokenBalanceRaw } = useReadContract({
+    address: selected?.address,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
     query: { enabled: !!address && !!selected },
   });
 
@@ -151,7 +152,7 @@ export function SwapForm() {
           return;
         }
         const prepared = await swaps.prepareExactIn({
-          model: swapModelFor(selected),
+          model: SWAP_MODEL,
           pool: selected.curveAddress,
           tokenIn,
           inputAsset: buying ? "native" : "erc20",
@@ -198,8 +199,8 @@ export function SwapForm() {
         ? ethBalance.value - parseUnits("0.002", 18)
         : 0n;
       setAmount(formatEther(wei));
-    } else if (tokenBalance) {
-      setAmount(formatUnits(tokenBalance.value, tokenBalance.decimals));
+    } else if (tokenBalanceRaw !== undefined) {
+      setAmount(formatUnits(tokenBalanceRaw, tokenDecimals));
     }
   }
 
@@ -218,7 +219,7 @@ export function SwapForm() {
       if (amountIn <= 0n) throw new Error("Enter an amount greater than 0");
 
       const prepared = await swaps.prepareExactIn({
-        model: swapModelFor(selected),
+        model: SWAP_MODEL,
         pool: selected.curveAddress,
         tokenIn,
         inputAsset: buying ? "native" : "erc20",
@@ -253,8 +254,8 @@ export function SwapForm() {
       ? ethBalance
         ? formatEther(ethBalance.value)
         : "—"
-      : tokenBalance
-        ? formatUnits(tokenBalance.value, tokenBalance.decimals)
+      : tokenBalanceRaw !== undefined
+        ? formatUnits(tokenBalanceRaw, tokenDecimals)
         : "—";
 
   return (
