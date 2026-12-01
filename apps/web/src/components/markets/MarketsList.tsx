@@ -1,26 +1,33 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AmmoraLaunchSummary } from "@ammora-protocol/sdk";
+import { usePublicClient } from "wagmi";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
-import { createDataClient } from "@/lib/ammora/data";
-import { GIWA_CHAIN_ID } from "@/lib/chain";
+import {
+  fetchLaunches,
+  peekLaunchCache,
+  type LaunchItem,
+} from "@/lib/ammora/launches";
 import { explorerAddress, shortAddress } from "@/lib/format";
 
 export function MarketsList() {
-  const [items, setItems] = useState<AmmoraLaunchSummary[]>([]);
+  const publicClient = usePublicClient();
+  const [items, setItems] = useState<LaunchItem[]>(() => peekLaunchCache());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [source, setSource] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!publicClient) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
       setError(null);
       try {
-        const data = await createDataClient();
-        const page = await data.getLaunches({ chainId: BigInt(GIWA_CHAIN_ID) });
-        if (!cancelled) setItems(page.items);
+        const result = await fetchLaunches({ client: publicClient });
+        if (cancelled) return;
+        setItems(result.items);
+        setSource(result.source);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Failed to load markets");
@@ -32,19 +39,29 @@ export function MarketsList() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [publicClient]);
 
   return (
     <div className="stack">
       <GlassPanel className="p-6">
         <PageHeader
           title="Markets"
-          subtitle="Launches indexed on GIWA Sepolia."
+          subtitle="Launches on GIWA Sepolia — Data API when up, otherwise factory logs on-chain."
         />
-        {loading && <p className="status">Loading launches…</p>}
+        {loading && items.length === 0 && (
+          <p className="status">Loading launches…</p>
+        )}
+        {loading && items.length > 0 && (
+          <p className="status">Refreshing launches…</p>
+        )}
         {error && <p className="status error">{error}</p>}
         {!loading && !error && items.length === 0 && (
-          <p className="status">No launches indexed yet.</p>
+          <p className="status">No launches found in the recent on-chain window.</p>
+        )}
+        {source && items.length > 0 && (
+          <p className="muted text-sm mb-3">
+            Source: {source === "api" ? "Ammora Data API" : "on-chain factory logs"}
+          </p>
         )}
         {items.length > 0 && (
           <div className="overflow-x-auto">

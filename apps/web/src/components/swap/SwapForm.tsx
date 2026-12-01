@@ -4,18 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import type { Address } from "viem";
 import { erc20Abi, parseUnits } from "viem";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
-import type { AmmoraLaunchSummary, AmmoraSwapModel } from "@ammora-protocol/sdk";
+import type { AmmoraSwapModel } from "@ammora-protocol/sdk";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
-import { createDataClient } from "@/lib/ammora/data";
 import { WETH_ADDRESS } from "@/lib/ammora/fees";
+import {
+  fetchLaunches,
+  peekLaunchCache,
+  type LaunchItem,
+} from "@/lib/ammora/launches";
 import { createSwapClient } from "@/lib/ammora/swap";
 import { GIWA_CHAIN_ID } from "@/lib/chain";
 import { explorerTx, formatToken, shortAddress } from "@/lib/format";
 
 type Side = "buy" | "sell";
 
-function swapModelFor(launch: AmmoraLaunchSummary): AmmoraSwapModel {
-  if (launch.status === "MIGRATED") return "concentrated";
+function swapModelFor(_launch: LaunchItem): AmmoraSwapModel {
   return "dbc";
 }
 
@@ -24,7 +27,7 @@ export function SwapForm() {
   const publicClient = usePublicClient();
   const { data: walletClient } = useWalletClient();
 
-  const [launches, setLaunches] = useState<AmmoraLaunchSummary[]>([]);
+  const [launches, setLaunches] = useState<LaunchItem[]>(() => peekLaunchCache());
   const [loadingMarkets, setLoadingMarkets] = useState(true);
   const [selectedId, setSelectedId] = useState("");
   const [side, setSide] = useState<Side>("buy");
@@ -42,15 +45,15 @@ export function SwapForm() {
   );
 
   useEffect(() => {
+    if (!publicClient) return;
     let cancelled = false;
     (async () => {
       setLoadingMarkets(true);
       try {
-        const data = await createDataClient();
-        const page = await data.getLaunches({ chainId: BigInt(GIWA_CHAIN_ID) });
+        const result = await fetchLaunches({ client: publicClient });
         if (cancelled) return;
-        setLaunches(page.items);
-        if (page.items[0]) setSelectedId(page.items[0].id);
+        setLaunches(result.items);
+        if (result.items[0]) setSelectedId((prev) => prev || result.items[0].id);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "Couldn’t load markets");
@@ -62,7 +65,7 @@ export function SwapForm() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [publicClient]);
 
   useEffect(() => {
     if (!publicClient || !selected) {

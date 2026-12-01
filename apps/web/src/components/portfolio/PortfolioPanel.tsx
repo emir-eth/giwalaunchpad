@@ -4,22 +4,21 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Address } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
-import type { AmmoraLaunchSummary } from "@ammora-protocol/sdk";
 import { GlassPanel, PageHeader } from "@/components/ui/GlassPanel";
-import { createDataClient } from "@/lib/ammora/data";
 import {
   WETH_ADDRESS,
   getClaimable,
   getFeeVault,
 } from "@/lib/ammora/fees";
+import { fetchLaunches, type LaunchItem } from "@/lib/ammora/launches";
 import { GIWA_CHAIN_ID } from "@/lib/chain";
 import { explorerAddress, formatToken, shortAddress } from "@/lib/format";
 
 export function PortfolioPanel() {
   const { address, isConnected, chainId } = useAccount();
   const publicClient = usePublicClient();
-  const [launches, setLaunches] = useState<AmmoraLaunchSummary[]>([]);
-  const [partnerLaunches, setPartnerLaunches] = useState<AmmoraLaunchSummary[]>([]);
+  const [launches, setLaunches] = useState<LaunchItem[]>([]);
+  const [partnerLaunches, setPartnerLaunches] = useState<LaunchItem[]>([]);
   const [wethClaimable, setWethClaimable] = useState<bigint | null>(null);
   const [feeVault, setFeeVault] = useState<Address | null>(null);
   const [loading, setLoading] = useState(false);
@@ -33,15 +32,11 @@ export function PortfolioPanel() {
     setLoading(true);
     setError(null);
     try {
-      const data = await createDataClient();
-      const [created, all] = await Promise.all([
-        data.getLaunches({
-          chainId: BigInt(GIWA_CHAIN_ID),
-          creator: address,
-        }),
-        data.getLaunches({ chainId: BigInt(GIWA_CHAIN_ID) }),
-      ]);
-      setLaunches(created.items);
+      const all = await fetchLaunches({ client: publicClient });
+      const mine = all.items.filter(
+        (item) => item.creatorAddress.toLowerCase() === address.toLowerCase(),
+      );
+      setLaunches(mine);
       setPartnerLaunches(
         all.items.filter(
           (item) =>
