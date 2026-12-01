@@ -240,25 +240,8 @@ textarea {
   animation: sheen 7.5s ease-in-out infinite;
 }
 
-@property --neon-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-/* Sticky frame only — no fill behind the panel */
+/* Sticky frame — SVG rim sits on the outer edge only */
 .sidebar-shell {
-  --neon-rim: conic-gradient(
-    from var(--neon-angle),
-    #0b3d30 0%,
-    #1a8f6c 14%,
-    #6fb8ad 28%,
-    #e2c89a 42%,
-    #f0a35e 52%,
-    #34d399 68%,
-    #0f5c45 84%,
-    #0b3d30 100%
-  );
   position: sticky;
   top: 18px;
   align-self: start;
@@ -271,41 +254,49 @@ textarea {
   z-index: 2;
 }
 
-/*
-  Border-only ring: mask punches out the interior so color
-  lives ONLY on the outer stroke (never fills the panel).
-*/
-.sidebar-neon,
-.sidebar-neon-glow {
+.sidebar-frame {
   position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  background: var(--neon-rim);
-  animation: neon-angle-spin 3.2s linear infinite;
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
+  z-index: 4;
+  overflow: visible;
 }
 
-.sidebar-neon {
-  inset: -1px;
-  border-radius: inherit;
-  padding: 2px;
-  z-index: 3;
+.sidebar-frame-base,
+.sidebar-frame-glow,
+.sidebar-frame-run {
+  fill: none;
 }
 
-/* Soft edge light outside the panel — still rim-only */
-.sidebar-neon-glow {
-  inset: -12px;
-  border-radius: calc(var(--radius) + 12px);
-  padding: 12px;
-  filter: blur(16px);
-  opacity: 0.7;
-  z-index: 0;
+/* Quiet base outline */
+.sidebar-frame-base {
+  stroke: rgba(15, 92, 69, 0.28);
+  stroke-width: 1.25;
+}
+
+/* Soft colored glow segments behind the dashes */
+.sidebar-frame-glow {
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 14 18 9 22 11 16;
+  opacity: 0.55;
+  animation: sidebar-dash-run 5s linear infinite;
+}
+
+/* Traveling dashed color line on the outer perimeter */
+.sidebar-frame-run {
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-dasharray: 14 18 9 22 11 16;
+  animation: sidebar-dash-run 5s linear infinite;
+}
+
+@keyframes sidebar-dash-run {
+  to {
+    stroke-dashoffset: -100;
+  }
 }
 
 .sidebar {
@@ -323,16 +314,10 @@ textarea {
 }
 
 .sidebar.glass {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.4);
   box-shadow:
     var(--shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
-}
-
-@keyframes neon-angle-spin {
-  to {
-    --neon-angle: 360deg;
-  }
 }
 
 /* —— Boot screen —— */
@@ -630,9 +615,8 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-shell,
-  .sidebar-neon,
-  .sidebar-neon-glow,
+  .sidebar-frame-glow,
+  .sidebar-frame-run,
   .boot-orbit,
   .boot-mark-shine,
   .boot-progress-fill,
