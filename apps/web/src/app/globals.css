@@ -265,9 +265,9 @@ textarea {
 
 .brand-glyph {
   position: relative;
-  width: 96px;
-  height: 96px;
-  border-radius: 26px;
+  width: 112px;
+  height: 112px;
+  border-radius: 28px;
   overflow: hidden;
   flex-shrink: 0;
   box-shadow:
@@ -797,9 +797,9 @@ textarea {
 }
 
 .hero-logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 22px;
+  width: 112px;
+  height: 112px;
+  border-radius: 28px;
   object-fit: cover;
   box-shadow: 0 16px 36px rgba(15, 92, 69, 0.32);
 }

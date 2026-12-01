@@ -41,8 +41,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               <img
                 src="/giwalaunchpad-logo.png"
                 alt=""
-                width={96}
-                height={96}
+                width={112}
+                height={112}
               />
             </span>
             <BrandWordmark className="brand" />

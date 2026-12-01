@@ -66,9 +66,9 @@ export default function HomePage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/giwalaunchpad-logo.png"
-                alt="Giwa Launchpad logo"
-                width={72}
-                height={72}
+                alt="GIWA Launchpad logo"
+                width={112}
+                height={112}
                 className="hero-logo"
               />
               <BrandWordmark as="h1" className="hero-title" />

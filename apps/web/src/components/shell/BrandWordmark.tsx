@@ -7,7 +7,7 @@ export function BrandWordmark({
 }) {
   return (
     <Tag className={`brand-wordmark ${className}`.trim()}>
-      <span className="brand-giwa">Giwa</span>
+      <span className="brand-giwa">GIWA</span>
       <span className="brand-launch"> Launchpad</span>
     </Tag>
   );
